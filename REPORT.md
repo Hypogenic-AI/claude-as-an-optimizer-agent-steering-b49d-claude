@@ -7,35 +7,47 @@
 
 ## 1. Executive Summary
 **Question.** At equal total training compute, can Claude (Opus 5.5 via `claude -p`) steer a CIFAR-10 training run better
-than tuned static optimizers? It inspects the training dynamics and checkpoints at decision points, may run budgeted probes,
-and can switch optimizers, change LR/WD/schedule, roll back or branch, average checkpoints, or stop.
+than tuned static AdamW / SGD-momentum / Lion / Muon? At each decision point it reads the training dynamics and the
+checkpoint list, may run budgeted look-ahead probes, and then chooses the next segment's configuration.
 
-**Finding 1: no gain over a tuned recipe (H1/H2 not supported).** In the main experiment (10 paired seeds), Claude
-started from the best tuned static recipe (AdamW, lr 4e-3). It chose `continue` at **all 50 decision points** (0% non-default
-actions, no probes). Its final models are therefore bit-identical to the frozen-agent and static-AdamW runs. Paired gain vs
-frozen agent is exactly 0. Against the strongest static optimizer on validation (Muon, lr 0.2) the paired gain is −0.01 pp
-(95% CI −0.22 to +0.19, 5 wins / 5 losses). Claude's logged rationales are consistent and sensible: the curves were healthy
-and the recipe was already swept, so it did not want to spend probe compute or disturb the annealing phase.
+**This is the second (v2) execution.** Every scored checkpoint was regenerated in this session, and the v1 checkpoints
+were deleted. The v1 decision logs and analysis are archived in `results/v1_previous/` for comparison.
 
-**Finding 2: Claude is not inert, and fixes broken runs (H4 supported).** In a second experiment the run started from a
-deliberately mis-specified recipe (SGD-momentum with lr 10× below tuned). At the first decision point Claude intervened in
-**5/5 seeds**, mostly by switching to Muon at about the tuned LR. In one seed it first raised the SGD LR. That caused a
-crash (val 0.81 → 0.38), which Claude diagnosed at the next decision ("momentum state … wrecked the model"), and it then
-*branched from the pre-crash checkpoint* to Muon. Final validation accuracy was **+3.5 pp** over the frozen agent (95% CI
-+3.2 to +3.9, 5/5 wins) and over the rule-based controller. This matches the tuned static recipes (−0.03 to +0.08 pp)
-under the same total budget.
+**Finding 1: no gain over a tuned recipe, even with a prompt that pushes for evidence-gathering.** Claude started from the
+best tuned recipe (AdamW 4e-3) on 10 paired seeds with 6 mid-run decision points:
+- It chose `continue` at **all 70 decisions** (60 mid-run plus 10 final selections) and requested **zero probes**.
+- Its final models are identical to `frozen_agent` / `static_adamw`. The gain vs frozen is exactly 0, and vs static
+  Muon it is −0.01 pp (95% CI −0.22 to +0.19, 5/5 wins/losses).
+- Its rationales are consistent across seeds: the run is healthy, the LR was swept for this full horizon, and a ≤40-step
+  probe is dominated by short-horizon bias, so it is not worth the compute.
+- The same behaviour appeared without checkpoint access. Non-LLM controllers found no headroom either: rule-based −0.01 pp,
+  best-val selection ±0, and random actions −2.96 pp.
 
-**Implication.** On a well-tuned CIFAR-10 recipe, a careful LLM controller rationally does nothing. There is little
-headroom (about 0.1–0.2 pp, consistent with AgentHPOBench), and Claude does not chase noise. Its value shows up when the
-recipe is wrong. There it acts like a practitioner: it diagnoses the problem from curves and the tuning table, recovers by
-rollback/branch, and closes the gap to tuned static recipes without a new sweep. We found no evidence that it *beats*
-strong static optimizers.
+**Finding 2: from untuned starts Claude intervenes, and the payoff depends strongly on the probe evidence.**
+- **D2b, default AdamW lr 1e-3.** Claude raised the LR toward the swept optimum in **5/5 seeds**, without probing. It
+  finished **+0.98 pp over the frozen agent** (95% CI +0.55 to +1.40, p = 0.003, 5/5 wins) and over the rule controller
+  (+0.99 pp). It thereby matched tuned static AdamW (+0.02 pp) and Muon (−0.09 pp) *without running a tuning sweep for
+  this run*, although it did read the sweep table.
+- **D2a, SGD lr 0.02.** In v1, Claude switched to Muon without probes and gained +3.5 pp. In v2 it followed the new prompt:
+  it probed the Muon/AdamW switches against the unchanged line. The probes showed the switched arms collapsing (for
+  example Muon val 0.78 → 0.30 after 20 steps), a transient from the fresh optimizer state that the short probe cannot
+  see past. Claude therefore rejected switching and only raised the SGD LR. Probes consumed about 25% of the budget. The
+  result was +0.37 pp over frozen (CI −0.70 to +1.43, n.s.) and −3.1 pp vs tuned static AdamW.
+
+**Implication.** Claude behaves like a careful practitioner. It abstains when the recipe is already tuned, and it fixes
+obviously mis-set LRs. Its main weakness is calibrating to *probe evidence*: cheap short look-aheads systematically
+penalise optimizer switches, and an agent that trusts them is talked out of the right move. We found no evidence that
+in-run steering beats strong tuned static optimizers at equal compute in this setting. Its value is in recovering untuned
+or broken runs to tuned-recipe level.
 
 ## 2. Research Question & Motivation
 Hypothesis: an LLM agent that sees in-run dynamics and checkpoints can choose next-segment optimization configurations
 better than a fixed recipe at equal compute. Prior work lacks compute-matched, paired-seed tests against *tuned*
-AdamW/SGD/Lion/Muon with rich actions. Interactive Training uses narrow actions, and LLMZero has single seeds
-(see `literature_review.md`). An earlier attempt with a 7B open model was inert. Here the controller is Claude itself.
+AdamW/SGD/Lion/Muon with a rich action space. Interactive Training uses narrow actions, and LLMZero is single-seed with
+GRPO (see `literature_review.md`). An earlier attempt with a 7B open model as controller was inert. Here the controller is
+Claude itself, called through `claude -p` exactly as NeuriCo does. The v1 run of this project found Claude inert on
+the tuned start. v2 therefore asks whether that inertia is a prompt artefact, and whether the D2 recovery result
+generalises to a second untuned start.
 
 ## 3. Data Construction
 - CIFAR-10 `datasets/cifar10_airbench/train.pt` (50,000 uint8 32×32×3 images, 10 balanced classes).
@@ -62,9 +74,9 @@ patches. It is followed by three conv groups (64/256/256, BN, GELU, max-pool), g
 | AdamW (β=0.9,0.99) | 1e-3, 2e-3, 4e-3, 8e-3 | 4e-3 | 0.05 | 0.9252 |
 | SGD Nesterov m=0.9 | 0.05, 0.1, 0.2, 0.4 | 0.2 | 5e-4 | 0.9154 |
 | Lion (β=0.9,0.99) | 1e-4 … 8e-4 | 4e-4 | 0.5 | 0.8956 |
-| Muon (conv filters; AdamW at 0.02× LR for rest) | 0.025 … 0.2 | 0.2 (grid edge) | 0 | 0.9250 |
+| Muon (conv filters; AdamW at 0.02× LR for rest) | 0.05, 0.1, 0.2, 0.4 | 0.2 (interior in v2) | 0 | 0.9250 |
 
-**Segmented harness and decision points.** Decisions happen at 20/40/60/80% of the budget, and a final model-selection
+**Segmented harness and decision points.** Decisions happen at 15/30/45/60/75/90% of the budget (v2; v1 used 20/40/60/80%), and a final model-selection
 decision happens at the end. A checkpoint (weights + optimizer state + val scores) is saved at every decision point.
 The agent receives a text report with:
 - the per-epoch curve (train/val loss and accuracy, LR, mean gradient norm);
@@ -75,7 +87,7 @@ The agent receives a text report with:
 
 Actions are `continue`, `set_lr`, `set_wd`, `set_schedule` (shape and early end), `switch_optimizer` (fresh state plus
 10-step ramp), `rollback`, `branch` (rollback plus new optimizer), `average` (+BN recompute) and `stop`. The final
-decision is current / any checkpoint / average. Before deciding, the agent may request up to 2 probes: a look-ahead of
+decision is current / any checkpoint / average. Before deciding, the agent may request up to 3 probes (v2; v1: 2): a look-ahead of
 ≤40 steps with any optimizer and LR from current or a checkpoint, or the val accuracy of a checkpoint average. Probes
 are charged, and a second Claude call then receives their results.
 
@@ -94,113 +106,148 @@ directory. Every prompt, raw response, applied action, latency and token count i
 | `best_val_checkpoint` | frozen run, final = best-val saved checkpoint |
 | `claude_agent_no_ckpt` | Claude without checkpoint list/rollback/branch/average |
 
-**D2: mis-specified start** (5 seeds). This is the same harness, but it starts from SGD-momentum lr 0.02 (10× below
-tuned) with arms `claude_misspec`, `frozen_misspec` and `rule_misspec`. Results are in `results/misspec/`, and these runs
-are not part of the scored manifest.
+**v2 prompt change (pre-registered in `planning.md`).** The system prompt now states that `continue` at every point equals
+the frozen baseline by construction. It asks the agent to form a hypothesis (hybrid optimizer, LR/schedule, WD, a final
+average with reserved budget, rollback) and test it with same-length paired probes. It warns about short-horizon bias and
+still says `continue` is right when the evidence does not favour a change. The full prompt is in `src/run_arms.py` (`SYSTEM`).
+
+**D2: untuned starts** (5 seeds each; same harness; arms `claude_misspec`, `frozen_misspec` and `rule_misspec`; not in the
+scored manifest):
+- D2a: SGD-momentum lr 0.02 (10× below tuned), in `results/misspec/`.
+- D2b (new in v2): textbook AdamW lr 1e-3 (4× below tuned, a "practitioner default"), in `results/misspec_adamw_default/`.
 
 **Statistics.** We use per-seed paired differences (pp), mean with a t-based 95% CI, a paired t-test, and win/tie/loss
 counts.
 
 **Hardware.** NVIDIA A100 80GB (DSI Slurm `general` partition), one GPU per seed. Python 3.12.3, torch 2.15.0+cu132,
-and `TORCHDYNAMO_DISABLE=1` (no compile). Each training run takes about 18 s, and each Claude call 5–11 s (mean 6.8 s,
-about 24.6k tokens, mostly cached system context).
+and `TORCHDYNAMO_DISABLE=1` (no compile). Each training run takes about 18 s. A main-run Claude decision averages 7.6 s and about 25k tokens, mostly cached context.
 
 ## 5. Results (validation split, not the scored test metric)
 
-### 5.1 Main experiment (10 paired seeds)
-| Arm | Val acc mean ± sd (%) | Paired Δ (claude_agent − arm), pp [95% CI] | W/T/L |
-|---|---|---|---|
-| claude_agent | 92.38 ± 0.18 | — | — |
-| frozen_agent | 92.38 ± 0.18 | 0.00 [0.00, 0.00] | 0/10/0 |
-| static_adamw | 92.38 ± 0.18 | 0.00 [0.00, 0.00] | 0/10/0 |
-| static_muon | 92.39 ± 0.20 | −0.01 [−0.22, +0.19] | 5/0/5 |
-| static_sgd_momentum | 91.73 ± 0.26 | +0.65 [+0.44, +0.86] | 10/0/0 |
-| static_lion | 89.24 ± 0.36 | +3.13 [+2.90, +3.37] | 10/0/0 |
-| rule_based | 92.38 ± 0.18 | 0.00 (never triggered) | 0/10/0 |
-| random_controller | 91.37 ± 1.60 | +1.00 [−0.22, +2.23] | 8/0/2 |
-| best_val_checkpoint | 92.38 ± 0.18 | 0.00 (last ckpt always best) | 0/10/0 |
-| claude_agent_no_ckpt | 92.38 ± 0.18 | 0.00 | 0/10/0 |
+### 5.1 Main experiment: tuned start (10 paired seeds, budget 675k examples/run)
+Validation accuracy in %. The paired columns are `claude_agent` minus arm, in pp, with t-based 95% CIs. Source:
+`results/analysis.json`.
 
-Agent behaviour: 50/50 decisions were `continue` (non-default fraction 0.0) and 0 probes were requested. The
-no-checkpoint agent likewise chose `continue` at 40/40 decisions. A typical rationale (seed 0, 80% budget) read: the run
-is on track, the gap between train and validation is moderate and shrinking, and averaging with earlier high-LR
-checkpoints would likely hurt and costs compute, so Claude let the schedule anneal unchanged. At the final decision it
-noted that averaging was impossible (0 budget left) and that every earlier checkpoint was worse.
+| Arm | Val acc (mean ± sd) | Paired Δ (Claude − arm) [95% CI] | p | W/T/L |
+|---|---|---|---|---|
+| `claude_agent` | 92.38 ± 0.18 | – | – | – |
+| `frozen_agent` | 92.38 ± 0.18 | +0.00 [+0.00, +0.00] | 1 | 0/10/0 |
+| `static_adamw` | 92.38 ± 0.18 | +0.00 [+0.00, +0.00] | 1 | 0/10/0 |
+| `static_sgd_momentum` | 91.73 ± 0.26 | +0.65 [+0.44, +0.86] | 7e-05 | 10/0/0 |
+| `static_lion` | 89.24 ± 0.36 | +3.13 [+2.90, +3.37] | 2e-10 | 10/0/0 |
+| `static_muon` | 92.39 ± 0.20 | −0.01 [−0.22, +0.19] | 0.88 | 5/0/5 |
+| `rule_based` | 92.37 ± 0.19 | +0.01 [−0.01, +0.03] | 0.37 | 2/7/1 |
+| `random_controller` | 89.42 ± 3.96 | +2.96 [+0.15, +5.76] | 0.04 | 8/0/2 |
+| `best_val_checkpoint` | 92.38 ± 0.18 | −0.00 [−0.01, +0.00] | 0.34 | 0/9/1 |
+| `claude_agent_no_ckpt` | 92.38 ± 0.18 | +0.00 [+0.00, +0.00] | 1 | 0/10/0 |
 
-![curves and gains](figures/cifar10_val_curves_and_gains.png)
+Agent behaviour:
 
-### 5.2 D2: mis-specified start (SGD lr 0.02; 5 paired seeds)
-| Arm | Val acc mean (%) | Paired Δ claude − arm (pp) |
+| | `claude_agent` | `claude_agent_no_ckpt` |
 |---|---|---|
-| claude_misspec | 92.46 | — |
-| frozen_misspec | 88.94 | +3.52 [+3.17, +3.87], 5/0/0, p<1e-4 |
-| rule_misspec | 88.88 | +3.58 [+3.11, +4.05], 5/0/0 |
-| static_adamw (tuned, same seeds) | — | +0.08 |
-| static_muon (tuned, same seeds) | — | −0.03 |
+| Decisions logged | 70 | 60 |
+| Non-default fraction | 0.0 | 0.0 |
+| Probes requested | 0 | 0 |
+| Mean latency / tokens per decision | 7.6 s / 25.3k | 7.0 s / 25.1k |
 
-Non-default fraction was 0.24 (6/25 decisions). The breakdown:
-- 4 seeds switched to Muon (lr 0.17–0.2) at the 20% decision;
-- 1 seed tried `set_lr 0.17` on SGD, then `branch` from ck0 to Muon after the resulting crash;
-- after its fix, Claude chose `continue` at every later decision.
+The static AdamW, SGD, Lion and Muon runs are bit-identical to v1, because training is deterministic per seed. The
+`claude_agent` behaviour also repeated v1 (50/50 `continue`) under the new prompt and with more decision points.
 
-![misspec](figures/misspec_val_curves.png)
+![curves](figures/cifar10_val_curves_and_gains.png)
+
+### 5.2 D2: untuned starts (5 paired seeds each)
+
+| Start | Claude | Frozen | Rule | Claude − frozen [95% CI], W/L | Claude − static AdamW / Muon | Claude actions | Probe compute |
+|---|---|---|---|---|---|---|---|
+| D2b AdamW lr 1e-3 (v2) | **92.40** | 91.42 | 91.41 | **+0.98 [+0.55, +1.40]**, p=0.003, 5/0 | +0.02 / −0.09 | `set_lr` → 2e-3…4e-3 at the 1st or 2nd decision in 5/5 seeds; probes at 3 of 35 decisions | 90k total (1.3%) |
+| D2a SGD lr 0.02 (v2) | 89.32 | 88.96 | 89.05 | +0.37 [−0.70, +1.43], p=0.39, 4/1 | −3.06 / −3.17 | `set_lr` (0.03–0.1) in 4/5 seeds; switches rejected after probes | 860k total (≈25% of each run) |
+| D2a SGD lr 0.02 (v1, archived) | 92.46 | 88.94 | 88.88 | +3.52 [+3.17, +3.87], 5/0 | +0.08 / −0.03 | `switch_optimizer`→Muon 4×, `branch` 1×; no probes | 0 |
+
+![d2b](figures/misspec_adamw_default_val_curves.png)
+![d2a](figures/misspec_val_curves.png)
+
+**Example (D2a v2, seed 2, decision 0; quoted from `results/misspec/claude_misspec_seed2.jsonl`).** Claude proposed
+probes for unchanged vs Muon 0.2 vs AdamW 4e-3. It received "Muon fell to 0.303 and AdamW to 0.346, while the unchanged
+SGD line rose from 0.777 to 0.799", concluded "I won't switch families", and raised the SGD LR to 0.1. That LR jump
+crashed validation to 0.18. At the next decision a 30-step Muon probe again looked bad (0.63 vs 0.81), so it continued
+on SGD.
 
 ## 6. Analysis & Discussion
-- **H1 (beat best static): not supported.** Claude reproduced the tuned AdamW recipe exactly. AdamW and Muon are
-  statistically indistinguishable on validation, so the "best static" arm is effectively a coin flip at about ±0.2 pp.
-- **H2 (decisions add value over frozen): not supported in the main setting.** The gain is exactly 0 because no
-  decisions were taken. The idea is *not refuted*: the agent simply judged that intervention had negative expected value.
-  That judgement is defensible. The rule-based controller also never fired, best-val selection always picked the final
-  model, and random interventions *hurt* by −1.0 pp on average (one seed −5 pp). So the tuned trajectory has no obvious
-  improvement available to these actions.
-- **H3 (non-inert, better than random/rule): partially supported.** Claude did better than random in the main experiment
-  by not acting (+1.0 pp, 8/10 wins). It acted decisively when there was signal (D2), unlike the earlier inert Qwen-7B
-  controller, which kept the default even when it was bad.
-- **H4 (recovers from bad recipe): supported**, with a large effect (+3.5 pp, 5/5 seeds). Claude used the tuned-recipe
-  table in the report, so this is "steering with knowledge of a prior sweep", not tuning from scratch. The frozen and
-  rule-based controllers cannot recover. Halving the LR on a plateau is the wrong move when the LR is too low.
-- **Interesting failure and recovery**: raising the SGD LR 8.5× without resetting momentum or adding a ramp caused a loss
-  spike. Claude correctly attributed it and used rollback+branch. This is the practitioner behaviour the project aimed to test.
-- **Probes went unused.** Across 75 decisions Claude never requested a probe. It reasoned that the evidence was either
-  clear (D2) or that probes would not be informative early in training. So the probe and averaging machinery was not
-  exercised by the agent. Averaging also needed reserved budget, which no agent run left.
-- **Cost**: about 7 s and about 25k tokens (mostly cache reads) per decision, i.e. 5 calls per run. That is negligible
-  next to training at this scale, but large relative to an 18-s run.
+- **H1 (beat the best static optimizer at equal compute): not supported.** On the tuned start the agent reproduces
+  static AdamW exactly. AdamW and Muon are statistically tied (±0.2 pp), so the ranking against the "best static" arm is
+  a coin flip.
+- **H2 (agent decisions add value over the frozen harness): not supported on the tuned start, supported on untuned
+  starts.**
+  - Tuned start: gain exactly 0, because no non-default actions were taken.
+  - D2b: +0.98 pp, 5/5 seeds, p = 0.003.
+  - D2a: +3.5 pp in v1, and +0.37 pp (n.s.) in v2.
+  The rule-based controller never helps: halving the LR on a plateau is the wrong move when the LR is too low.
+- **H3 (Claude is not inert, unlike the earlier Qwen-7B controller): supported conditionally.** Claude intervenes
+  decisively when the report reveals a gap to the sweep table, and abstains otherwise. On the tuned start this abstention
+  was correct relative to what random actions (−3 pp) and the rule controller (±0) achieve. But a stronger *no-op*
+  baseline would be needed to rule out that some intervention could have helped there.
+- **Prompting for evidence changed behaviour, but not on the tuned start.** The v2 prompt raised probe use in D2a from 0 to
+  25 of 35 decisions, and did not change the tuned-start decisions: Claude repeatedly argued that probes are uninformative
+  there. In D2a the probes were *actively misleading*. A ≤40-step look-ahead after an optimizer switch shows the
+  fresh-state transient (val accuracy 0.78 → 0.30), not the full-horizon benefit, which v1 realised (+3.5 pp) by switching
+  without probing. So more probing is not automatically better. Probe design, meaning horizon, ramp and comparison after
+  equalised warmup, matters as much as the agent. Claude discounted short-horizon bias for *LR* probes, as the prompt
+  told it to, but not for *optimizer-switch* probes.
+- **Compute cost of probes is real.** In D2a about 25% of each run's budget went to discarded look-aheads, which shortens
+  the main line. In D2b Claude skipped probes ("the full-horizon sweep already shows this") and got the larger gain.
+- **Practical reading.** Steering from an untuned default (D2b) reached tuned-sweep quality using one run's compute
+  instead of a 4-run sweep plus a final run. That is the strongest positive result here. But the agent was given the sweep
+  table, so this measures "using prior knowledge mid-run", not blind HPO.
+- **Agent cost** is 7–16 s and 25–45k tokens (mostly cache reads) per decision. That is small next to training at
+  realistic scales, but larger than an 18-s training run here.
 
 ## 7. Limitations
-- With a single small CNN on a 15-epoch budget, the tuned recipe leaves almost no headroom. Settings with more
-  instability (longer runs, larger LRs, LLM fine-tuning) might reward intervention more.
-- Claude saw the static tuning table. This is realistic, but it means D2 tests "use prior knowledge to fix a run",
-  not blind HPO.
-- Decisions happen only every 3 epochs (4 points plus final). Finer-grained control was not tested.
-- Muon's selected LR is at the edge of its grid, so Muon may be slightly under-tuned.
-- Results are on validation (5k images, about ±0.3 pp sampling noise). Test accuracy is left to the scorer.
-- **The LLM post-training stage (D3) was not run** within the 1-hour limit, and `results/posttrain_runs.json` is
-  therefore not produced. The harness design (segment, report, `claude -p` decision, apply) carries over directly.
-- One prompt wording was used. Prompts that push harder toward intervention might change behaviour, but tuning the prompt
-  toward non-default actions would bias the test.
+- There is one small CNN with a 15-epoch budget, and the tuned recipe leaves almost no headroom (about 0.1–0.2 pp). Settings
+  with more instability or longer runs might reward intervention more.
+- The D2 conditions have only 5 seeds each. D2a's v1 vs v2 comparison confounds the prompt change with the number of
+  decision points (4 vs 6) and of probes (2 vs 3).
+- Harness asymmetry: look-ahead probes ramp a switched optimizer over 5 steps, while real switches ramp over 10. This makes
+  switch probes somewhat more pessimistic than the real action. It is a harness limitation, not the agent's fault, and a
+  likely contributor to the D2a v2 result.
+- Claude sees the static tuning table. That is realistic, but it means D2 tests knowledge-guided repair, not blind HPO.
+- All numbers are on the 5k validation split (about ±0.3 pp sampling noise). Held-out test accuracy of the scored arms is
+  measured only by the external scorer, and we never loaded the test split.
+- **The LLM post-training stage (D3) was not run** within the 1-hour session limit, and `results/posttrain_runs.json`
+  (recommended, unscored) is therefore not produced. The segment → report → `claude -p` → apply loop is task-agnostic,
+  but we provide no evidence for it on LLM post-training.
+- One model (Opus 5.5) was used, with a single sample per decision (no self-consistency).
+- No PBT or greedy-branching non-LLM controller was included.
 
 ## 8. Conclusions & Next Steps
-Claude, used as an in-run optimizer controller, is a *conservative, competent practitioner*. On a tuned CIFAR-10 recipe it
-does not intervene and so matches, but does not beat, tuned AdamW/Muon at equal compute. When the run is mis-specified, it
-reliably diagnoses the problem, switches optimizers and rolls back after its own mistakes, recovering +3.5 pp to tuned-
-recipe level. Next steps:
-1. LLM post-training where training clearly helps, e.g. GRPO/SFT of a base (non-instruct) model on GSM8K formatting.
-2. Settings with real headroom (longer budgets, harder datasets, unstable LRs).
-3. Forcing budget reservation so that averaging and probes are actually usable.
-4. Comparing against PBT/greedy-branch non-LLM controllers in the D2 setting.
+Claude as an in-run optimizer controller is a conservative, competent practitioner. On a tuned CIFAR-10 recipe it
+abstains, across 70/70 decisions and two prompt versions, so it matches but does not beat tuned AdamW/Muon at equal
+compute. From untuned starts it reliably spots LR mis-specification and repairs it: +1.0 pp (D2b) and +3.5 pp (D2a v1)
+over the frozen harness, reaching tuned-static level. Its weak point is over-trusting short look-ahead probes that are
+biased against optimizer switches. Next steps:
+1. Fix probe design: equal-warmup, longer-horizon, or cooldown-matched branches, and tell the agent about switch transients.
+2. Run LLM post-training where training clearly improves over the start, e.g. SFT/GRPO of a base model on GSM8K format.
+3. Use settings with real headroom (longer budgets, harder datasets, unstable large-LR regimes), and use more D2 seeds.
+4. Add PBT/greedy-branch controllers at equal compute, and test whether the agent works without the sweep table.
 
 ## Reproduction / Files
-- `src/cifar_model.py` (scorer interface), `src/harness.py` (trainer, optimizers, compute accounting, actions),
-  `src/run_arms.py` (tuning, arms, Claude agent), `src/collect.py` (manifest + analysis), `src/verify_ckpts.py`.
-- Slurm: `scripts/slurm/{tune,seeds,misspec}.sbatch`. Job bundles are in `dsi-slurm-artifacts/<JOB_ID>/`.
+- `src/cifar_model.py` is the scorer interface. `src/harness.py` holds the trainer, optimizers, compute accounting,
+  actions and probes. `src/run_arms.py` handles tuning, arms, the Claude agent and D2. `src/collect.py` builds the
+  manifest, analysis and figures, and `src/verify_ckpts.py` checks checkpoints.
+- Slurm scripts are `scripts/slurm/{tune,seeds,misspec,misspec_adamw_default,verify}.sbatch`. v2 jobs:
+  - tune: 2342402;
+  - main: 2342441;
+  - D2a: 2342451;
+  - D2b: 2342456;
+  - verify: 2342463 (100/100 checkpoints reload on CUDA and CPU with matching val accuracy);
+  - cancelled: 2342418/2342419, a decision-point alignment bug; no outputs used.
+  Logs are in `dsi-slurm-artifacts/<JOB_ID>/`.
 - Outputs:
-  - `results/cifar10_runs.json` (manifest, 100 runs);
-  - `results/ckpt/*.pt` (git-ignored);
+  - `results/cifar10_runs.json` (100 runs);
+  - `results/ckpt/*.pt` (git-ignored, regenerated in this session);
   - `results/agent_logs/*.jsonl`;
-  - `results/runs/*.json` (curves and events);
-  - `results/tuning/`, `results/misspec/` and `results/analysis.json`.
+  - `results/runs/`, `results/tuning/`, `results/misspec*/` and `results/analysis.json`;
+  - `results/v1_previous/` (archived v1 logs).
 
 ## References
-Jordan et al. airbench / Muon; Chen et al. 2023 (Lion); Loshchilov & Hutter (AdamW); Interactive Training (2025);
-LLMZero; AgentHPOBench. Full list in `literature_review.md` and `papers/README.md`.
+Jordan et al., airbench and Muon. Chen et al. 2023, Lion. Loshchilov & Hutter, AdamW. Interactive Training (2025). LLMZero.
+AgentHPOBench. The full list is in `literature_review.md` and `papers/README.md`.

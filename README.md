@@ -5,25 +5,30 @@ training better than tuned static optimizers at equal total compute. It sees cur
 and can switch optimizers, change LR/WD/schedule, roll back or branch, average checkpoints, stop, and run probes.
 Full details are in [REPORT.md](REPORT.md).
 
-## Key findings (5k validation split; test accuracy is measured by the external scorer)
-- **Tuned start (10 paired seeds):** Claude chose `continue` at all 50 decision points and requested no probes. Its final
-  models are identical to the frozen-agent and static-AdamW runs, and on par with static Muon (−0.01 pp, CI ±0.2). It
-  does not beat the tuned static recipes.
-- Random interventions in the same action space hurt (−1.0 pp on average). The rule-based controller never triggered. On a
-  tuned recipe there is little headroom, and Claude's abstention was well-reasoned.
-- **Mis-specified start (SGD lr 10× too low, 5 seeds):** Claude intervened in 5/5 seeds (switched to Muon). In one seed it
-  rolled back and branched after its own LR change caused a crash. It finished +3.5 pp over the frozen and rule-based
-  controllers, matching the tuned static recipes.
-- Cost per decision is about 7 s and about 25k tokens. The LLM post-training stage was not run (time limit).
+## Key findings (5k validation split; test accuracy is measured by the external scorer). This is the v2 run, with all checkpoints regenerated.
+- **Tuned start (10 paired seeds, 6 decision points):** Claude chose `continue` at all 70 decisions and requested no
+  probes, even with a prompt asking it to test hypotheses. Its final models are identical to the frozen-agent and
+  static-AdamW runs, and tied with static Muon (−0.01 pp, CI ±0.2). It did not beat the tuned static optimizers.
+- On the tuned start, random actions hurt (−3.0 pp), and the rule-based and best-val controllers gave ±0. There was
+  little headroom.
+- **Default AdamW start (lr 1e-3, 5 seeds):** Claude raised the LR in 5/5 seeds and finished +0.98 pp over the frozen
+  harness (p = 0.003), matching tuned static AdamW/Muon without a tuning sweep for that run.
+- **SGD-lr-too-low start:**
+  - v1, which used no probes: Claude switched to Muon and gained +3.5 pp.
+  - v2: short look-ahead probes showed transient collapses after a switch, so Claude rejected switching. It gained only
+    +0.37 pp (n.s.), and probes spent about 25% of the budget. Short look-ahead probes are biased against optimizer switches.
+- LLM post-training was not run (1 h limit).
 
 ## Reproduce (DSI Slurm)
 ```bash
-uv venv .venv && uv sync          # torch, scipy, matplotlib
-sbatch --chdir=$PWD scripts/slurm/tune.sbatch        # LR sweeps -> results/tuning/tune_*.json
-# merge into results/tuning/tuned.json (best LR per family; see REPORT.md), then:
-sbatch --chdir=$PWD scripts/slurm/seeds.sbatch       # 10 arms x 10 seeds -> results/ckpt, results/runs, results/agent_logs
-sbatch --chdir=$PWD scripts/slurm/misspec.sbatch     # mis-specified-start experiment -> results/misspec
-.venv/bin/python src/collect.py                      # manifest results/cifar10_runs.json + results/analysis.json + figures/
+uv venv .venv && uv sync
+sbatch --chdir=$PWD scripts/slurm/tune.sbatch            # LR sweeps -> results/tuning/tune_*.json
+.venv/bin/python src/run_arms.py tune_merge              # -> results/tuning/tuned.json
+sbatch --chdir=$PWD scripts/slurm/seeds.sbatch           # 10 arms x 10 seeds -> results/ckpt, runs, agent_logs
+sbatch --chdir=$PWD scripts/slurm/misspec.sbatch         # D2a SGD lr 0.02 start -> results/misspec
+sbatch --chdir=$PWD scripts/slurm/misspec_adamw_default.sbatch   # D2b -> results/misspec_adamw_default
+.venv/bin/python src/collect.py                          # manifest + results/analysis.json + figures/
+sbatch --chdir=$PWD scripts/slurm/verify.sbatch          # reload all checkpoints (CUDA + CPU)
 ```
 Requires a logged-in Claude Code CLI on the compute nodes. Set `CLAUDE_BIN` and `CLAUDE_MODEL` to override.
 

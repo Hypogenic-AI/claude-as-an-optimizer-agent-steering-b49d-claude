@@ -45,18 +45,18 @@
   },
   "rule_based": {
    "n": 10,
-   "mean": 92.376,
-   "std": 0.183
+   "mean": 92.368,
+   "std": 0.189
   },
   "random_controller": {
    "n": 10,
-   "mean": 91.372,
-   "std": 1.601
+   "mean": 89.418,
+   "std": 3.962
   },
   "best_val_checkpoint": {
    "n": 10,
-   "mean": 92.376,
-   "std": 0.183
+   "mean": 92.378,
+   "std": 0.181
   },
   "claude_agent_no_ckpt": {
    "n": 10,
@@ -126,40 +126,40 @@
    "losses": 5
   },
   "rule_based": {
-   "mean_pp": 0.0,
+   "mean_pp": 0.008,
    "ci95": [
-    0.0,
-    0.0
+    -0.011,
+    0.027
    ],
-   "p": 1.0,
+   "p": 0.3731614381883863,
    "n": 10,
-   "wins": 0,
-   "ties": 10,
-   "losses": 0
+   "wins": 2,
+   "ties": 7,
+   "losses": 1
   },
   "random_controller": {
-   "mean_pp": 1.004,
+   "mean_pp": 2.958,
    "ci95": [
-    -0.218,
-    2.226
+    0.152,
+    5.764
    ],
-   "p": 0.09613794080426058,
+   "p": 0.0408977046716486,
    "n": 10,
    "wins": 8,
    "ties": 0,
    "losses": 2
   },
   "best_val_checkpoint": {
-   "mean_pp": 0.0,
+   "mean_pp": -0.002,
    "ci95": [
-    0.0,
-    0.0
+    -0.007,
+    0.003
    ],
-   "p": 1.0,
+   "p": 0.3434363961379136,
    "n": 10,
    "wins": 0,
-   "ties": 10,
-   "losses": 0
+   "ties": 9,
+   "losses": 1
   },
   "claude_agent_no_ckpt": {
    "mean_pp": 0.0,
@@ -176,112 +176,116 @@
  },
  "actions": {
   "claude_agent": {
-   "n_decisions": 50,
+   "n_decisions": 70,
    "nondefault_fraction": 0.0,
    "action_types": {
-    "continue": 50
+    "continue": 70
    },
    "probe_requests": 0,
-   "mean_latency_s": 6.82,
-   "mean_tokens": 24648,
+   "mean_latency_s": 7.61,
+   "mean_tokens": 25269,
    "total_probe_compute": 0
   },
   "claude_agent_no_ckpt": {
-   "n_decisions": 40,
+   "n_decisions": 60,
    "nondefault_fraction": 0.0,
    "action_types": {
-    "continue": 40
+    "continue": 60
    },
    "probe_requests": 0,
-   "mean_latency_s": 7.0,
-   "mean_tokens": 24671,
+   "mean_latency_s": 6.98,
+   "mean_tokens": 25095,
    "total_probe_compute": 0
   }
  },
  "misspec": {
   "arms": {
    "claude_misspec": {
-    "mean": 92.46,
+    "mean": 89.324,
     "n": 5
    },
    "frozen_misspec": {
-    "mean": 88.936,
+    "mean": 88.956,
     "n": 5
    },
    "rule_misspec": {
-    "mean": 88.88,
+    "mean": 89.048,
     "n": 5
    }
   },
   "paired": {
    "frozen_misspec": {
-    "mean_pp": 3.524,
+    "mean_pp": 0.368,
     "ci95": [
-     3.174,
-     3.874
+     -0.696,
+     1.432
     ],
-    "p": 9.747346997752702e-06,
+    "p": 0.3911846743669585,
     "n": 5,
-    "wins": 5,
+    "wins": 4,
     "ties": 0,
-    "losses": 0
+    "losses": 1
    },
    "rule_misspec": {
-    "mean_pp": 3.58,
+    "mean_pp": 0.276,
     "ci95": [
-     3.107,
-     4.053
+     -0.815,
+     1.367
     ],
-    "p": 3.026143902573424e-05,
+    "p": 0.5210210894783454,
     "n": 5,
-    "wins": 5,
+    "wins": 4,
     "ties": 0,
-    "losses": 0
+    "losses": 1
    },
    "static_adamw": {
-    "mean_pp": 0.08,
+    "mean_pp": -3.056,
     "n": 5
    },
    "static_muon": {
-    "mean_pp": -0.032,
+    "mean_pp": -3.168,
     "n": 5
    }
   },
   "actions": {
-   "n_decisions": 25,
-   "nondefault_fraction": 0.24,
+   "n_decisions": 35,
+   "nondefault_fraction": 0.114,
    "action_types": {
-    "switch_optimizer": 4,
-    "continue": 19,
-    "set_lr": 1,
-    "branch": 1
+    "continue": 31,
+    "set_lr": 4
    },
-   "probe_requests": 0,
-   "mean_latency_s": 7.0,
-   "mean_tokens": 24762,
-   "total_probe_compute": 0
+   "probe_requests": 25,
+   "mean_latency_s": 16.21,
+   "mean_tokens": 44316,
+   "total_probe_compute": 860000
   },
   "decisions": [
    {
     "seed": 0,
     "events": [
      {
-      "compute": 135000,
-      "type": "switch_optimizer",
-      "optimizer": "muon",
-      "lr": 0.17,
-      "wd": 0.0
-     },
-     {
-      "compute": 270000,
+      "compute": 131000,
       "type": "continue"
      },
      {
-      "compute": 405000,
+      "compute": 247500,
+      "type": "set_lr",
+      "lr": 0.05
+     },
+     {
+      "compute": 348500,
       "type": "continue"
      },
      {
-      "compute": 540000,
+      "compute": 435000,
+      "type": "continue"
+     },
+     {
+      "compute": 526000,
+      "type": "continue"
+     },
+     {
+      "compute": 607500,
       "type": "continue"
      }
     ]
@@ -290,24 +294,28 @@
     "seed": 1,
     "events": [
      {
-      "compute": 135000,
-      "type": "set_lr",
-      "lr": 0.17
-     },
-     {
-      "compute": 270000,
-      "type": "branch",
-      "checkpoint": "ck0",
-      "optimizer": "muon",
-      "lr": 0.15,
-      "wd": 0.0
-     },
-     {
-      "compute": 405000,
+      "compute": 146000,
       "type": "continue"
      },
      {
-      "compute": 540000,
+      "compute": 247500,
+      "type": "continue"
+     },
+     {
+      "compute": 363500,
+      "type": "continue"
+     },
+     {
+      "compute": 435000,
+      "type": "set_lr",
+      "lr": 0.03
+     },
+     {
+      "compute": 536000,
+      "type": "continue"
+     },
+     {
+      "compute": 607500,
       "type": "continue"
      }
     ]
@@ -316,22 +324,28 @@
     "seed": 2,
     "events": [
      {
-      "compute": 135000,
-      "type": "switch_optimizer",
-      "optimizer": "muon",
-      "lr": 0.2,
-      "wd": 0.0
+      "compute": 131000,
+      "type": "set_lr",
+      "lr": 0.1
      },
      {
-      "compute": 270000,
+      "compute": 232500,
       "type": "continue"
      },
      {
-      "compute": 405000,
+      "compute": 348500,
       "type": "continue"
      },
      {
-      "compute": 540000,
+      "compute": 435000,
+      "type": "continue"
+     },
+     {
+      "compute": 506000,
+      "type": "continue"
+     },
+     {
+      "compute": 607500,
       "type": "continue"
      }
     ]
@@ -340,22 +354,27 @@
     "seed": 3,
     "events": [
      {
-      "compute": 135000,
-      "type": "switch_optimizer",
-      "optimizer": "muon",
-      "lr": 0.2,
-      "wd": 0.0
-     },
-     {
-      "compute": 270000,
+      "compute": 131000,
       "type": "continue"
      },
      {
-      "compute": 405000,
+      "compute": 232500,
       "type": "continue"
      },
      {
-      "compute": 540000,
+      "compute": 333500,
+      "type": "continue"
+     },
+     {
+      "compute": 435000,
+      "type": "continue"
+     },
+     {
+      "compute": 536000,
+      "type": "continue"
+     },
+     {
+      "compute": 647500,
       "type": "continue"
      }
     ]
@@ -364,14 +383,110 @@
     "seed": 4,
     "events": [
      {
-      "compute": 135000,
-      "type": "switch_optimizer",
-      "optimizer": "muon",
-      "lr": 0.17,
-      "wd": 0.0
+      "compute": 146000,
+      "type": "continue"
      },
      {
-      "compute": 270000,
+      "compute": 232500,
+      "type": "continue"
+     },
+     {
+      "compute": 333500,
+      "type": "set_lr",
+      "lr": 0.05
+     },
+     {
+      "compute": 435000,
+      "type": "continue"
+     },
+     {
+      "compute": 526000,
+      "type": "continue"
+     },
+     {
+      "compute": 607500,
+      "type": "continue"
+     }
+    ]
+   }
+  ]
+ },
+ "misspec_adamw_default": {
+  "arms": {
+   "claude_misspec": {
+    "mean": 92.4,
+    "n": 5
+   },
+   "frozen_misspec": {
+    "mean": 91.424,
+    "n": 5
+   },
+   "rule_misspec": {
+    "mean": 91.408,
+    "n": 5
+   }
+  },
+  "paired": {
+   "frozen_misspec": {
+    "mean_pp": 0.976,
+    "ci95": [
+     0.549,
+     1.403
+    ],
+    "p": 0.003159001120422303,
+    "n": 5,
+    "wins": 5,
+    "ties": 0,
+    "losses": 0
+   },
+   "rule_misspec": {
+    "mean_pp": 0.992,
+    "ci95": [
+     0.555,
+     1.429
+    ],
+    "p": 0.0032324940950269354,
+    "n": 5,
+    "wins": 5,
+    "ties": 0,
+    "losses": 0
+   },
+   "static_adamw": {
+    "mean_pp": 0.02,
+    "n": 5
+   },
+   "static_muon": {
+    "mean_pp": -0.092,
+    "n": 5
+   }
+  },
+  "actions": {
+   "n_decisions": 35,
+   "nondefault_fraction": 0.143,
+   "action_types": {
+    "continue": 30,
+    "set_lr": 5
+   },
+   "probe_requests": 3,
+   "mean_latency_s": 8.87,
+   "mean_tokens": 27507,
+   "total_probe_compute": 90000
+  },
+  "decisions": [
+   {
+    "seed": 0,
+    "events": [
+     {
+      "compute": 121000,
+      "type": "continue"
+     },
+     {
+      "compute": 242500,
+      "type": "set_lr",
+      "lr": 0.002
+     },
+     {
+      "compute": 303500,
       "type": "continue"
      },
      {
@@ -379,7 +494,131 @@
       "type": "continue"
      },
      {
-      "compute": 540000,
+      "compute": 506000,
+      "type": "continue"
+     },
+     {
+      "compute": 607500,
+      "type": "continue"
+     }
+    ]
+   },
+   {
+    "seed": 1,
+    "events": [
+     {
+      "compute": 131000,
+      "type": "set_lr",
+      "lr": 0.002
+     },
+     {
+      "compute": 202500,
+      "type": "continue"
+     },
+     {
+      "compute": 303500,
+      "type": "continue"
+     },
+     {
+      "compute": 405000,
+      "type": "continue"
+     },
+     {
+      "compute": 506000,
+      "type": "continue"
+     },
+     {
+      "compute": 607500,
+      "type": "continue"
+     }
+    ]
+   },
+   {
+    "seed": 2,
+    "events": [
+     {
+      "compute": 101000,
+      "type": "set_lr",
+      "lr": 0.0034
+     },
+     {
+      "compute": 202500,
+      "type": "continue"
+     },
+     {
+      "compute": 303500,
+      "type": "continue"
+     },
+     {
+      "compute": 405000,
+      "type": "continue"
+     },
+     {
+      "compute": 506000,
+      "type": "continue"
+     },
+     {
+      "compute": 607500,
+      "type": "continue"
+     }
+    ]
+   },
+   {
+    "seed": 3,
+    "events": [
+     {
+      "compute": 101000,
+      "type": "set_lr",
+      "lr": 0.0035
+     },
+     {
+      "compute": 202500,
+      "type": "continue"
+     },
+     {
+      "compute": 303500,
+      "type": "continue"
+     },
+     {
+      "compute": 405000,
+      "type": "continue"
+     },
+     {
+      "compute": 506000,
+      "type": "continue"
+     },
+     {
+      "compute": 607500,
+      "type": "continue"
+     }
+    ]
+   },
+   {
+    "seed": 4,
+    "events": [
+     {
+      "compute": 101000,
+      "type": "set_lr",
+      "lr": 0.004
+     },
+     {
+      "compute": 202500,
+      "type": "continue"
+     },
+     {
+      "compute": 303500,
+      "type": "continue"
+     },
+     {
+      "compute": 405000,
+      "type": "continue"
+     },
+     {
+      "compute": 506000,
+      "type": "continue"
+     },
+     {
+      "compute": 607500,
       "type": "continue"
      }
     ]

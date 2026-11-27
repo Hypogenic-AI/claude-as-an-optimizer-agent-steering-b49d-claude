@@ -2,7 +2,7 @@
  "arm": "claude_misspec",
  "seed": 1,
  "compute_used": 675000,
- "val_acc": 0.9210000038146973,
+ "val_acc": 0.8912000060081482,
  "history": [
   {
    "compute": 45000,
@@ -27,169 +27,184 @@
    "grad_norm": 1.9063
   },
   {
-   "compute": 135000,
-   "epoch": 3.0,
-   "lr": 0.016552,
+   "compute": 101000,
+   "epoch": 2.24,
+   "lr": 0.017594,
    "optimizer": "sgd_momentum",
-   "train_loss": 1.2759,
-   "train_acc": 0.7981,
-   "val_loss": 0.715,
-   "val_acc": 0.809,
-   "grad_norm": 1.7921
+   "train_loss": 1.2832,
+   "train_acc": 0.7995,
+   "val_loss": 0.8061,
+   "val_acc": 0.7634,
+   "grad_norm": 1.8545
   },
   {
    "compute": 180000,
    "epoch": 4.0,
-   "lr": 0.155833,
+   "lr": 0.015172,
    "optimizer": "sgd_momentum",
-   "train_loss": 2.2575,
-   "train_acc": 0.2816,
-   "val_loss": 1.7282,
-   "val_acc": 0.3762,
-   "grad_norm": 0.9724
+   "train_loss": 1.2726,
+   "train_acc": 0.8013,
+   "val_loss": 0.72,
+   "val_acc": 0.8062,
+   "grad_norm": 1.7726
   },
   {
-   "compute": 225000,
-   "epoch": 5.0,
-   "lr": 0.141667,
+   "compute": 202500,
+   "epoch": 4.5,
+   "lr": 0.014483,
    "optimizer": "sgd_momentum",
-   "train_loss": 1.7362,
-   "train_acc": 0.4999,
-   "val_loss": 1.3132,
-   "val_acc": 0.5726,
-   "grad_norm": 0.5513
+   "train_loss": 1.2146,
+   "train_acc": 0.8311,
+   "val_loss": 0.688,
+   "val_acc": 0.82,
+   "grad_norm": 1.663
   },
   {
    "compute": 270000,
    "epoch": 6.0,
-   "lr": 0.1275,
+   "lr": 0.012414,
    "optimizer": "sgd_momentum",
-   "train_loss": 1.5328,
-   "train_acc": 0.6351,
-   "val_loss": 1.0901,
-   "val_acc": 0.6686,
-   "grad_norm": 0.7253
+   "train_loss": 1.2046,
+   "train_acc": 0.8396,
+   "val_loss": 0.6823,
+   "val_acc": 0.8258,
+   "grad_norm": 1.5833
   },
   {
-   "compute": 315000,
-   "epoch": 7.0,
-   "lr": 0.133333,
-   "optimizer": "muon",
-   "train_loss": 1.3595,
-   "train_acc": 0.7507,
-   "val_loss": 0.6563,
-   "val_acc": 0.8366,
-   "grad_norm": 0.97
-  },
-  {
-   "compute": 360000,
-   "epoch": 8.0,
-   "lr": 0.116667,
-   "optimizer": "muon",
-   "train_loss": 1.1713,
-   "train_acc": 0.86,
-   "val_loss": 0.5722,
-   "val_acc": 0.876,
-   "grad_norm": 0.5942
+   "compute": 303500,
+   "epoch": 6.74,
+   "lr": 0.011387,
+   "optimizer": "sgd_momentum",
+   "train_loss": 1.1699,
+   "train_acc": 0.8677,
+   "val_loss": 0.6379,
+   "val_acc": 0.844,
+   "grad_norm": 1.586
   },
   {
    "compute": 405000,
    "epoch": 9.0,
-   "lr": 0.1,
-   "optimizer": "muon",
-   "train_loss": 1.0861,
-   "train_acc": 0.9058,
-   "val_loss": 0.5096,
-   "val_acc": 0.893,
-   "grad_norm": 0.4741
+   "lr": 0.008276,
+   "optimizer": "sgd_momentum",
+   "train_loss": 1.1455,
+   "train_acc": 0.8796,
+   "val_loss": 0.6099,
+   "val_acc": 0.8558,
+   "grad_norm": 1.5613
   },
   {
    "compute": 450000,
    "epoch": 10.0,
-   "lr": 0.083333,
-   "optimizer": "muon",
-   "train_loss": 1.0435,
-   "train_acc": 0.9328,
-   "val_loss": 0.48,
-   "val_acc": 0.897,
-   "grad_norm": 0.4339
+   "lr": 0.028125,
+   "optimizer": "sgd_momentum",
+   "train_loss": 1.1846,
+   "train_acc": 0.852,
+   "val_loss": 0.6483,
+   "val_acc": 0.8236,
+   "grad_norm": 1.8821
   },
   {
    "compute": 495000,
    "epoch": 11.0,
-   "lr": 0.066667,
-   "optimizer": "muon",
-   "train_loss": 1.004,
-   "train_acc": 0.9486,
-   "val_loss": 0.46,
-   "val_acc": 0.9072,
-   "grad_norm": 0.406
+   "lr": 0.0225,
+   "optimizer": "sgd_momentum",
+   "train_loss": 1.1524,
+   "train_acc": 0.8738,
+   "val_loss": 0.6173,
+   "val_acc": 0.8492,
+   "grad_norm": 1.5927
+  },
+  {
+   "compute": 506000,
+   "epoch": 11.24,
+   "lr": 0.021125,
+   "optimizer": "sgd_momentum",
+   "train_loss": 1.123,
+   "train_acc": 0.8915,
+   "val_loss": 0.6122,
+   "val_acc": 0.8518,
+   "grad_norm": 1.4261
   },
   {
    "compute": 540000,
    "epoch": 12.0,
-   "lr": 0.05,
-   "optimizer": "muon",
-   "train_loss": 0.9801,
-   "train_acc": 0.9633,
-   "val_loss": 0.4437,
-   "val_acc": 0.9136,
-   "grad_norm": 0.4083
+   "lr": 0.016875,
+   "optimizer": "sgd_momentum",
+   "train_loss": 1.1061,
+   "train_acc": 0.908,
+   "val_loss": 0.588,
+   "val_acc": 0.8678,
+   "grad_norm": 0.0
   },
   {
    "compute": 585000,
    "epoch": 13.0,
-   "lr": 0.033333,
-   "optimizer": "muon",
-   "train_loss": 0.9561,
-   "train_acc": 0.974,
-   "val_loss": 0.436,
-   "val_acc": 0.9156,
-   "grad_norm": 0.3626
+   "lr": 0.01125,
+   "optimizer": "sgd_momentum",
+   "train_loss": 1.0935,
+   "train_acc": 0.9096,
+   "val_loss": 0.5538,
+   "val_acc": 0.8764,
+   "grad_norm": 1.3721
+  },
+  {
+   "compute": 607500,
+   "epoch": 13.5,
+   "lr": 0.008438,
+   "optimizer": "sgd_momentum",
+   "train_loss": 1.0686,
+   "train_acc": 0.9213,
+   "val_loss": 0.5461,
+   "val_acc": 0.885,
+   "grad_norm": 1.3254
   },
   {
    "compute": 630000,
    "epoch": 14.0,
-   "lr": 0.016667,
-   "optimizer": "muon",
-   "train_loss": 0.9362,
-   "train_acc": 0.9841,
-   "val_loss": 0.4323,
-   "val_acc": 0.9174,
-   "grad_norm": 0.3132
+   "lr": 0.005625,
+   "optimizer": "sgd_momentum",
+   "train_loss": 1.0551,
+   "train_acc": 0.9298,
+   "val_loss": 0.5307,
+   "val_acc": 0.8778,
+   "grad_norm": 1.2394
   },
   {
    "compute": 675000,
    "epoch": 15.0,
    "lr": 0.0,
-   "optimizer": "muon",
-   "train_loss": 0.9212,
-   "train_acc": 0.9919,
-   "val_loss": 0.4309,
-   "val_acc": 0.921,
-   "grad_norm": 0.2494
+   "optimizer": "sgd_momentum",
+   "train_loss": 1.0401,
+   "train_acc": 0.943,
+   "val_loss": 0.5196,
+   "val_acc": 0.8912,
+   "grad_norm": 1.3071
   }
  ],
  "events": [
   {
-   "compute": 135000,
-   "type": "set_lr",
-   "lr": 0.17
-  },
-  {
-   "compute": 270000,
-   "type": "branch",
-   "checkpoint": "ck0",
-   "optimizer": "muon",
-   "lr": 0.15,
-   "wd": 0.0
-  },
-  {
-   "compute": 405000,
+   "compute": 146000,
    "type": "continue"
   },
   {
-   "compute": 540000,
+   "compute": 247500,
+   "type": "continue"
+  },
+  {
+   "compute": 363500,
+   "type": "continue"
+  },
+  {
+   "compute": 435000,
+   "type": "set_lr",
+   "lr": 0.03
+  },
+  {
+   "compute": 536000,
+   "type": "continue"
+  },
+  {
+   "compute": 607500,
    "type": "continue"
   }
  ],

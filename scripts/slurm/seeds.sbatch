@@ -4,7 +4,7 @@
 #SBATCH --gres=gpu:1
 #SBATCH --cpus-per-task=4
 #SBATCH --mem=24G
-#SBATCH --time=00:35:00
+#SBATCH --time=00:30:00
 #SBATCH --array=0-9
 #SBATCH --output=dsi-slurm-artifacts/%A/slurm_%A_%a.out
 #SBATCH --error=dsi-slurm-artifacts/%A/slurm_%A_%a.err

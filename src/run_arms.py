@@ -14,8 +14,8 @@ CLAUDE = os.environ.get("CLAUDE_BIN", "/home/chenhao/.local/bin/claude")
 CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "claude-opus-5-5")
 AGENT_CMD = f"claude -p --output-format json --model {CLAUDE_MODEL}"
 GRID = {"adamw": [1e-3, 2e-3, 4e-3, 8e-3], "sgd_momentum": [0.05, 0.1, 0.2, 0.4],
-        "lion": [1e-4, 2e-4, 4e-4, 8e-4], "muon": [0.025, 0.05, 0.1, 0.2]}
-MAX_PROBES = 2           # probes per decision point
+        "lion": [1e-4, 2e-4, 4e-4, 8e-4], "muon": [0.05, 0.1, 0.2, 0.4]}   # v2: extended upward (v1 optimum 0.2 was at grid edge)
+MAX_PROBES = 3           # probes per decision point
 LOG = lambda *a: print(*a, flush=True)
 
 
@@ -30,7 +30,7 @@ def run_controlled(data, seed, start, policy, allow_ckpt=True, log_path=None):
     """start: dict(family, lr, wd). policy(tr, k, final) -> (action, logrec). Decisions at DECISION_FRACS + final."""
     tr = H.Trainer(data, seed, start["family"], start["lr"], start["wd"])
     logs = []
-    marks = [f * H.BUDGET for f in H.DECISION_FRACS]
+    marks = [int(f * H.BUDGET) // H.BS * H.BS for f in H.DECISION_FRACS]   # align to batch boundaries
     k = 0
     while not tr.stopped and tr.compute < H.BUDGET and tr.compute < tr.sched["t_end"] * H.BUDGET:
         nxt = next((m for m in marks if m > tr.compute), H.BUDGET)
@@ -121,7 +121,18 @@ Training is paused at a decision point. Decide what to do for the next segment.
 Compute accounting: every training example processed with forward+backward counts (main line, probes, discarded branches,
 and BN-statistics recomputation = 5000 examples). Total budget per run is fixed; when it runs out training ends.
 The baseline you must beat is the CURRENT planned recipe left unchanged (it is already a tuned static recipe) and the other
-tuned static optimizers. Unchanged 'continue' is a legitimate choice, but you should intervene whenever you believe it helps.
+tuned static optimizers. A 'continue' at every decision reproduces that baseline exactly, so by construction it cannot beat it:
+any gain has to come from an intervention that the evidence supports. Act like an experienced practitioner. Form a concrete
+hypothesis about what could improve the FINAL model, for example:
+  - a hybrid optimizer (switch family for the rest of the run);
+  - a different peak or tail learning rate or schedule shape;
+  - weight decay;
+  - a weight average (to average at the end, leave >=5000 examples unspent, e.g. end_frac slightly < 1);
+  - a rollback.
+Then use your probe budget to test it against the unchanged line from the same point. Run both arms of the comparison with the
+same number of steps. Caveat: short look-aheads favour lower learning rates (short-horizon bias), so judge LR probes accordingly.
+If the evidence does not favour a change, 'continue' is the right call. Probes cost compute, so spend them where the
+information is worth it.
 
 LR schedule semantics: lr(t) = lr0 * shape((t - t0)/(t_end - t0)) for compute t, shape in {linear (decays to 0 at t_end), cosine, constant}.
 Setting a new lr resets lr0 to that value and t0 to now (still decaying to 0 at t_end). end_frac sets t_end as a fraction of the total
@@ -274,7 +285,7 @@ def save(tr, arm, seed, extra=None):
 
 def main():
     mode = sys.argv[1]
-    data = H.load_data()
+    data = H.load_data() if mode != "tune_merge" else None
     if mode == "tune":
         fam = sys.argv[2] if len(sys.argv) > 2 else None
         res = {}
@@ -288,25 +299,38 @@ def main():
         os.makedirs("results/tuning", exist_ok=True)
         json.dump(res, open(f"results/tuning/tune_{fam or 'all'}.json", "w"), indent=1)
         return
+    if mode == "tune_merge":
+        tuned = {}
+        for f in H.FAMILIES:
+            sw = json.load(open(f"results/tuning/tune_{f}.json"))[f]
+            b = max(sw, key=lambda r: r["val_acc"])
+            tuned[f] = dict(lr=b["lr"], val_acc=b["val_acc"], sweep=sw)
+        json.dump(tuned, open("results/tuning/tuned.json", "w"), indent=1)
+        LOG(json.dumps({f: (v["lr"], v["val_acc"]) for f, v in tuned.items()}))
+        return
     if mode == "misspec":
         # Direction D2: start from a deliberately mis-specified recipe (SGD-momentum, lr 10x below tuned).
         seed = int(sys.argv[2]); tuned = json.load(open("results/tuning/tuned.json"))
-        start = dict(family="sgd_momentum", lr=0.02, wd=H.DEFAULT_WD["sgd_momentum"])
-        os.makedirs("results/misspec", exist_ok=True)
+        # MISSPEC_START=sgd_low (default; SGD lr 0.02 = 10x below tuned) | adamw_default (textbook AdamW lr 1e-3)
+        variant = os.environ.get("MISSPEC_START", "sgd_low")
+        start = dict(sgd_low=dict(family="sgd_momentum", lr=0.02, wd=H.DEFAULT_WD["sgd_momentum"]),
+                     adamw_default=dict(family="adamw", lr=1e-3, wd=H.DEFAULT_WD["adamw"]))[variant]
+        odir = "results/misspec" if variant == "sgd_low" else f"results/misspec_{variant}"
+        os.makedirs(odir, exist_ok=True)
         def sv(tr, arm, extra=None):
             ev = H.evaluate(tr.model, data)
             rec = dict(arm=arm, seed=seed, compute_used=int(tr.compute), val_acc=ev["val_acc"], history=tr.history, events=tr.events)
             if extra: rec.update(extra)
-            json.dump(rec, open(f"results/misspec/{arm}_seed{seed}.json", "w"), indent=1)
+            json.dump(rec, open(f"{odir}/{arm}_seed{seed}.json", "w"), indent=1)
             sd = {k: v.detach().float().cpu() if v.is_floating_point() else v.cpu() for k, v in tr.model.state_dict().items()}
-            os.makedirs("results/ckpt_misspec", exist_ok=True); torch.save(sd, f"results/ckpt_misspec/{arm}_seed{seed}.pt")
+            os.makedirs(odir + "_ckpt", exist_ok=True); torch.save(sd, f"{odir}_ckpt/{arm}_seed{seed}.pt")
             LOG(arm, seed, tr.compute, ev)
         which = sys.argv[3]
         if which == "base":
             tr, _ = run_controlled(data, seed, start, frozen_policy); sv(tr, "frozen_misspec")
             tr, _ = run_controlled(data, seed, start, make_rule_policy()); sv(tr, "rule_misspec")
         else:
-            lp = f"results/misspec/claude_misspec_seed{seed}.jsonl"
+            lp = f"{odir}/claude_misspec_seed{seed}.jsonl"
             tr, _ = run_controlled(data, seed, start, make_claude_policy(tuned, f"claude_misspec s{seed}"), True, lp)
             sv(tr, "claude_misspec", dict(decision_log=lp))
         return

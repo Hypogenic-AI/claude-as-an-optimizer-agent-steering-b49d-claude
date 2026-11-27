@@ -76,30 +76,36 @@ def main():
     an["actions"]["claude_agent"] = action_stats("results/agent_logs/claude_agent_seed*.jsonl")
     an["actions"]["claude_agent_no_ckpt"] = action_stats("results/agent_logs/claude_agent_no_ckpt_seed*.jsonl")
 
-    # mis-specified-start experiment (D2)
-    ms = load("results/misspec")
-    if ms:
+    # untuned-start experiments (D2): sgd_low -> results/misspec, adamw_default -> results/misspec_adamw_default
+    def misspec_block(dirn):
+        ms = load(dirn)
+        if not ms:
+            return None, None, None
         mseeds = sorted({s for (a, s) in ms if a == "claude_misspec"})
-        an["misspec"] = dict(arms={a: dict(mean=round(100 * np.mean([ms[(a, s)]["val_acc"] for s in mseeds if (a, s) in ms]), 3),
-                                           n=sum((a, s) in ms for s in mseeds))
-                                   for a in ["claude_misspec", "frozen_misspec", "rule_misspec"]},
-                             paired={b: paired("claude_misspec", b, ms, [s for s in mseeds if (b, s) in ms])
-                                     for b in ["frozen_misspec", "rule_misspec"]},
-                             actions=action_stats("results/misspec/claude_misspec_seed*.jsonl"),
-                             decisions=[dict(seed=json.load(open(f))["seed"], events=json.load(open(f))["events"])
-                                        for f in sorted(glob.glob("results/misspec/claude_misspec_seed*.json"))])
-        # static tuned comparator on same seeds (from main run)
-        for b in ["static_adamw", "static_muon"]:
-            ss = [s for s in mseeds if (b, s) in runs]
+        blk = dict(arms={a: dict(mean=round(100 * np.mean([ms[(a, s)]["val_acc"] for s in mseeds if (a, s) in ms]), 3),
+                                 n=sum((a, s) in ms for s in mseeds))
+                         for a in ["claude_misspec", "frozen_misspec", "rule_misspec"]},
+                   paired={b: paired("claude_misspec", b, ms, [s for s in mseeds if (b, s) in ms])
+                           for b in ["frozen_misspec", "rule_misspec"]},
+                   actions=action_stats(f"{dirn}/claude_misspec_seed*.jsonl"),
+                   decisions=[dict(seed=json.load(open(f))["seed"], events=json.load(open(f))["events"])
+                              for f in sorted(glob.glob(f"{dirn}/claude_misspec_seed*.json"))])
+        for b in ["static_adamw", "static_muon"]:      # tuned static comparators on the same seeds (main run)
+            ss = [s for s in mseeds if (b, s) in runs and ("claude_misspec", s) in ms]
             if ss:
                 d = np.array([100 * (ms[("claude_misspec", s)]["val_acc"] - runs[(b, s)]["val_acc"]) for s in ss])
-                an["misspec"]["paired"][b] = dict(mean_pp=round(d.mean(), 3), n=len(d))
+                blk["paired"][b] = dict(mean_pp=round(d.mean(), 3), n=len(d))
+        return blk, ms, mseeds
+    an["misspec"], ms, mseeds = misspec_block("results/misspec")
+    an["misspec_adamw_default"], ms2, mseeds2 = misspec_block("results/misspec_adamw_default")
+    an = {k: v for k, v in an.items() if v is not None}
     json.dump(an, open("results/analysis.json", "w"), indent=1)
     print(json.dumps({k: an[k] for k in an if k != "misspec"}, indent=1))
-    if "misspec" in an:
-        print(json.dumps({k: v for k, v in an["misspec"].items() if k != "decisions"}, indent=1))
-        for d in an["misspec"]["decisions"]:
-            print(d)
+    for key in ("misspec", "misspec_adamw_default"):
+        if key in an:
+            print(key, json.dumps({k: v for k, v in an[key].items() if k != "decisions"}, indent=1))
+            for d in an[key]["decisions"]:
+                print(d)
 
     # figures: val-acc curves (seed 0) and paired-gain plot
     import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
@@ -118,17 +124,19 @@ def main():
     ax[1].barh(names, ms_, xerr=lo, color="#4C78A8"); ax[1].axvline(0, color="k", lw=0.8)
     ax[1].set_xlabel("claude_agent minus arm, val acc (pp), mean ± 95% CI"); ax[1].set_title("Paired gain of Claude agent (validation)")
     plt.tight_layout(); plt.savefig("figures/cifar10_val_curves_and_gains.png", dpi=130)
-    if ms:
+    for msx, sx, title, fn in [(ms, mseeds, "Mis-specified start (SGD lr=0.02)", "misspec_val_curves.png"),
+                               (ms2, mseeds2, "Default start (AdamW lr=1e-3)", "misspec_adamw_default_val_curves.png")]:
+        if not msx:
+            continue
         fig, ax = plt.subplots(figsize=(6, 4))
         for a, c in [("claude_misspec", "C0"), ("frozen_misspec", "C1"), ("rule_misspec", "C2")]:
-            for s in mseeds:
-                if (a, s) in ms:
-                    h = ms[(a, s)]["history"]
-                    ax.plot([x["epoch"] for x in h], [x["val_acc"] for x in h], color=c, alpha=0.6, label=a if s == mseeds[0] else None)
+            for s in sx:
+                if (a, s) in msx:
+                    h = msx[(a, s)]["history"]
+                    ax.plot([x["epoch"] for x in h], [x["val_acc"] for x in h], color=c, alpha=0.6, label=a if s == sx[0] else None)
         ax.set_xlabel("compute (epochs)"); ax.set_ylabel("validation accuracy"); ax.set_ylim(0.6, 0.94)
-        ax.set_title("Mis-specified start (SGD lr=0.02)"); ax.legend(); plt.tight_layout()
-        plt.savefig("figures/misspec_val_curves.png", dpi=130)
-
+        ax.set_title(title); ax.legend(); plt.tight_layout()
+        plt.savefig(f"figures/{fn}", dpi=130)
 
 if __name__ == "__main__":
     main()

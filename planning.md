@@ -82,3 +82,17 @@ Setup and code 15 min · tuning 3 min · main array ~10 min · D2 array ~10 min 
 Kept: D1 (in-run steering vs tuned static, main), D2 (steering from a mis-specified recipe), D3 (LLM post-training; deferred
 by the time limit). Pruned: D4 action-type ablation (partly covered by no_ckpt and random arms), D5 Centaur hybrid,
 D6 cross-run LLM-HPO, D7 trained forecaster, D8 LLM pretraining (infeasible), D9 VeLO. The reasons are in literature_review.md.
+
+## v2 re-run plan (second experiment_runner session, 2026-11-27 16:19 UTC)
+
+The v1 artifacts were produced by an earlier session. Because scored checkpoints must come from the current run, every v1 checkpoint was deleted. v1 JSON logs were archived to `results/v1_previous/` for comparison only.
+
+**v1 problem.** On the tuned start, Claude chose `continue` at 50/50 decisions and never requested a probe. Its reasons were sensible ("tuned recipe, probes not worth the compute"), but the agent was inert in effect, which is the failure mode the user warned about.
+
+**v2 changes.** These are pre-registered before any v2 result was seen:
+1. Six mid-run decision points (15/30/45/60/75/90% of budget) instead of four.
+2. Probe budget of 3 per decision instead of 2.
+3. The system prompt now makes explicit that `continue` everywhere *equals* the frozen baseline. It asks the agent to form a hypothesis and test it with same-length paired probes, warns about short-horizon bias, and explains how to reserve budget for a final average. It still says `continue` is correct if the evidence does not favour a change. The prompt does not force any action.
+4. The Muon LR grid is extended to {0.05, 0.1, 0.2, 0.4}, because the v1 optimum sat at the grid edge.
+
+Everything else is identical to v1: budget, harness, arms, seeds 0–9, and the D2 mis-specified start on seeds 0–4. LLM post-training (D3) stays out of scope for the 1 h limit.

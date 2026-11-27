@@ -1,17 +1,17 @@
 # Research State
 
 - Current phase: `None`
-- Pipeline completed: `False`
+- Pipeline completed: `True`
 
 ## Previous phases
 
-resource_finder (succeeded), rule_maker (succeeded), experiment_runner (succeeded), scorer (failed)
+resource_finder (succeeded), rule_maker (succeeded), experiment_runner (succeeded), scorer (succeeded)
 
 ## Current phase context
 
 - Phase: `scorer`
-- Status: `failed`
-- Started: `2026-11-27T15:45:29.586692Z`
+- Status: `completed`
+- Started: `2026-11-27T16:36:18.336106Z`
 
 ## Workspace check
 
@@ -20,9 +20,9 @@ resource_finder (succeeded), rule_maker (succeeded), experiment_runner (succeede
 
 ## Output validation
 
-- Valid: `False`
+- Valid: `True`
 - Expected: `scoring/results.json`
-- Missing: `scoring/results.json`
+- Missing: None
 - Outside workspace: None
 
 ## Agent notes
@@ -91,22 +91,43 @@ Pruned:
 
 ### rule_maker
 <!-- NEURICO_AGENT_NOTES_START:rule_maker -->
-Update this section at the end of the `rule_maker` phase.
+**Phase:** rule_maker attempt 2 (2026-11-27). COMPLETE.
+- Cause of the scorer failure: a 600 s timeout. Single-process CPU inference over 100 checkpoints needed about 21 min.
+- Fix: eval.py v2.
+  - Uses CUDA if visible; otherwise an 8x5-thread CPU process pool with channels-last.
+  - Evaluates required arms first and deduplicates identical checkpoints by sha256.
+  - Internal deadlines: 380 s (stop starting optional arms) and 500 s (stop collecting).
+  - Freshness anchor is now `.resource_finder_complete`.
+- Properties, targets and interface.md are unchanged, so the existing results/ artifacts conform.
+- Preflight on the real artifacts: exit 0, 289 s, 100/100 checkpoints ok, no evaluator errors. The preflight results.json was removed.
 <!-- NEURICO_AGENT_NOTES_END:rule_maker -->
 
 ### experiment_runner
 <!-- NEURICO_AGENT_NOTES_START:experiment_runner -->
-**Phase:** experiment_runner. COMPLETE (2026-11-27). All phases are done; no jobs are left running.
-- Plan and direction ranking are in planning.md. D1 (main) and D2 (mis-specified start) ran. D3 (LLM post-training) was deferred
-  because of the 1 h limit, so posttrain_runs.json was not produced.
-- Tuning job 2342374: AdamW 4e-3, SGD 0.2, Lion 4e-4, Muon 0.2 (grid edge). Main array 2342378: 10 arms x 10 seeds.
-  D2 array 2342388: 5 seeds. All jobs COMPLETED. Ckpt sanity job 2342395: all 100 reloaded OK on CUDA and CPU.
-- Finding: on the tuned start Claude chose continue at 50/50 decisions (identical to frozen and static AdamW). From the
-  mis-specified start it intervened in 5/5 seeds (switch to Muon; one rollback+branch) for +3.5 pp val over frozen.
-- Artifacts: results/cifar10_runs.json, results/ckpt/*.pt (fresh, git-ignored, ~7.5 MB each), results/agent_logs/,
-  results/analysis.json, figures/, REPORT.md, README.md.
-- Uncertainty: the scored test metrics are unknown to us (val only). The non-default fraction for the scored claude_agent
-  arm is 0.
+**Phase:** experiment_runner v2 (second session, 2026-11-27 16:19–16:45 UTC). COMPLETE. No jobs are left running.
+- Every scored artifact was regenerated in this session. v1 checkpoints were deleted, and v1 logs/analysis were archived
+  in `results/v1_previous/`.
+- v2 changes, pre-registered in `planning.md` §v2:
+  - 6 decision points instead of 4;
+  - 3 probes per decision instead of 2;
+  - a prompt that says `continue` everywhere = frozen and asks for hypothesis-plus-probe testing;
+  - Muon grid {0.05, 0.1, 0.2, 0.4}.
+  The tuned LRs were unchanged: AdamW 4e-3, SGD 0.2, Lion 4e-4, Muon 0.2.
+- Jobs:
+  - tune: 2342402;
+  - main: 2342441 (10 arms x 10 seeds);
+  - D2a SGD-low: 2342451;
+  - D2b AdamW-default: 2342456;
+  - verify: 2342463 (100/100 ok);
+  - cancelled: 2342418/2342419 (decision-mark alignment bug, fixed in `run_arms.py`).
+- Findings (val):
+  - Tuned start: Claude 70/70 `continue`, 0 probes, so the scored claude_agent nondefault fraction is 0 and the gain vs
+    frozen is 0.
+  - D2b: +0.98 pp vs frozen (5/5).
+  - D2a v2: +0.37 pp (n.s.), because short switch probes misled the agent. v1 gained +3.5 pp without probes.
+- D3 (LLM post-training) was not run, and `results/posttrain_runs.json` was not produced.
+- Artifacts: `results/cifar10_runs.json`, `results/ckpt/`, `results/agent_logs/`, `results/analysis.json`, `figures/`,
+  `REPORT.md`, `README.md`.
 <!-- NEURICO_AGENT_NOTES_END:experiment_runner -->
 
 ### scorer

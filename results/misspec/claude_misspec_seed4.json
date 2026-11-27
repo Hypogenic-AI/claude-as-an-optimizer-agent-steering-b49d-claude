@@ -2,7 +2,7 @@
  "arm": "claude_misspec",
  "seed": 4,
  "compute_used": 675000,
- "val_acc": 0.9215999841690063,
+ "val_acc": 0.8987999558448792,
  "history": [
   {
    "compute": 45000,
@@ -27,167 +27,195 @@
    "grad_norm": 1.9404
   },
   {
-   "compute": 135000,
-   "epoch": 3.0,
-   "lr": 0.016552,
+   "compute": 101000,
+   "epoch": 2.24,
+   "lr": 0.017594,
    "optimizer": "sgd_momentum",
-   "train_loss": 1.2627,
-   "train_acc": 0.8051,
-   "val_loss": 0.699,
-   "val_acc": 0.8134,
-   "grad_norm": 1.7246
+   "train_loss": 1.2829,
+   "train_acc": 0.802,
+   "val_loss": 0.767,
+   "val_acc": 0.7936,
+   "grad_norm": 1.7751
   },
   {
    "compute": 180000,
    "epoch": 4.0,
-   "lr": 0.155833,
-   "optimizer": "muon",
-   "train_loss": 1.3546,
-   "train_acc": 0.7573,
-   "val_loss": 0.6376,
-   "val_acc": 0.8308,
-   "grad_norm": 0.9324
+   "lr": 0.015172,
+   "optimizer": "sgd_momentum",
+   "train_loss": 1.2551,
+   "train_acc": 0.8101,
+   "val_loss": 0.6979,
+   "val_acc": 0.8128,
+   "grad_norm": 1.6905
   },
   {
-   "compute": 225000,
-   "epoch": 5.0,
-   "lr": 0.141667,
-   "optimizer": "muon",
-   "train_loss": 1.1566,
-   "train_acc": 0.8679,
-   "val_loss": 0.5751,
-   "val_acc": 0.8644,
-   "grad_norm": 0.689
+   "compute": 202500,
+   "epoch": 4.5,
+   "lr": 0.014483,
+   "optimizer": "sgd_momentum",
+   "train_loss": 1.2126,
+   "train_acc": 0.8378,
+   "val_loss": 0.6816,
+   "val_acc": 0.8244,
+   "grad_norm": 1.597
   },
   {
    "compute": 270000,
    "epoch": 6.0,
-   "lr": 0.1275,
-   "optimizer": "muon",
-   "train_loss": 1.0903,
-   "train_acc": 0.9036,
-   "val_loss": 0.5077,
-   "val_acc": 0.8822,
-   "grad_norm": 0.554
+   "lr": 0.012414,
+   "optimizer": "sgd_momentum",
+   "train_loss": 1.1794,
+   "train_acc": 0.8548,
+   "val_loss": 0.6467,
+   "val_acc": 0.8382,
+   "grad_norm": 1.6081
   },
   {
-   "compute": 315000,
-   "epoch": 7.0,
-   "lr": 0.113333,
-   "optimizer": "muon",
-   "train_loss": 1.0469,
-   "train_acc": 0.9279,
-   "val_loss": 0.4802,
-   "val_acc": 0.8974,
-   "grad_norm": 0.497
+   "compute": 303500,
+   "epoch": 6.74,
+   "lr": 0.011387,
+   "optimizer": "sgd_momentum",
+   "train_loss": 1.1565,
+   "train_acc": 0.8725,
+   "val_loss": 0.625,
+   "val_acc": 0.844,
+   "grad_norm": 1.527
   },
   {
    "compute": 360000,
    "epoch": 8.0,
-   "lr": 0.099167,
-   "optimizer": "muon",
-   "train_loss": 1.0181,
-   "train_acc": 0.9409,
-   "val_loss": 0.4679,
-   "val_acc": 0.9018,
-   "grad_norm": 0.4258
+   "lr": 0.04612,
+   "optimizer": "sgd_momentum",
+   "train_loss": 1.2623,
+   "train_acc": 0.8138,
+   "val_loss": 0.7233,
+   "val_acc": 0.7908,
+   "grad_norm": 1.9418
   },
   {
    "compute": 405000,
    "epoch": 9.0,
-   "lr": 0.085,
-   "optimizer": "muon",
-   "train_loss": 0.9865,
-   "train_acc": 0.9607,
-   "val_loss": 0.4435,
-   "val_acc": 0.9094,
-   "grad_norm": 0.3359
+   "lr": 0.039531,
+   "optimizer": "sgd_momentum",
+   "train_loss": 1.1627,
+   "train_acc": 0.8673,
+   "val_loss": 0.5872,
+   "val_acc": 0.86,
+   "grad_norm": 1.3598
   },
   {
    "compute": 450000,
    "epoch": 10.0,
-   "lr": 0.070833,
-   "optimizer": "muon",
-   "train_loss": 0.9599,
-   "train_acc": 0.9723,
-   "val_loss": 0.4393,
-   "val_acc": 0.9126,
-   "grad_norm": 0.4043
+   "lr": 0.032943,
+   "optimizer": "sgd_momentum",
+   "train_loss": 1.1296,
+   "train_acc": 0.882,
+   "val_loss": 0.5607,
+   "val_acc": 0.867,
+   "grad_norm": 1.1766
   },
   {
    "compute": 495000,
    "epoch": 11.0,
-   "lr": 0.056667,
-   "optimizer": "muon",
-   "train_loss": 0.947,
-   "train_acc": 0.9777,
-   "val_loss": 0.4305,
-   "val_acc": 0.9126,
-   "grad_norm": 0.3465
+   "lr": 0.026354,
+   "optimizer": "sgd_momentum",
+   "train_loss": 1.0968,
+   "train_acc": 0.9072,
+   "val_loss": 0.5565,
+   "val_acc": 0.8758,
+   "grad_norm": 1.156
+  },
+  {
+   "compute": 506000,
+   "epoch": 11.24,
+   "lr": 0.024744,
+   "optimizer": "sgd_momentum",
+   "train_loss": 1.0509,
+   "train_acc": 0.933,
+   "val_loss": 0.5484,
+   "val_acc": 0.8782,
+   "grad_norm": 1.0899
   },
   {
    "compute": 540000,
    "epoch": 12.0,
-   "lr": 0.0425,
-   "optimizer": "muon",
-   "train_loss": 0.9305,
-   "train_acc": 0.9861,
-   "val_loss": 0.4283,
-   "val_acc": 0.92,
-   "grad_norm": 0.3104
+   "lr": 0.019766,
+   "optimizer": "sgd_momentum",
+   "train_loss": 1.0613,
+   "train_acc": 0.921,
+   "val_loss": 0.52,
+   "val_acc": 0.883,
+   "grad_norm": 1.1328
   },
   {
    "compute": 585000,
    "epoch": 13.0,
-   "lr": 0.028333,
-   "optimizer": "muon",
-   "train_loss": 0.9202,
-   "train_acc": 0.9899,
-   "val_loss": 0.4259,
-   "val_acc": 0.92,
-   "grad_norm": 0.273
+   "lr": 0.013177,
+   "optimizer": "sgd_momentum",
+   "train_loss": 1.0382,
+   "train_acc": 0.9372,
+   "val_loss": 0.5065,
+   "val_acc": 0.89,
+   "grad_norm": 1.0991
+  },
+  {
+   "compute": 607500,
+   "epoch": 13.5,
+   "lr": 0.009883,
+   "optimizer": "sgd_momentum",
+   "train_loss": 1.023,
+   "train_acc": 0.9424,
+   "val_loss": 0.5125,
+   "val_acc": 0.8918,
+   "grad_norm": 1.1373
   },
   {
    "compute": 630000,
    "epoch": 14.0,
-   "lr": 0.014167,
-   "optimizer": "muon",
-   "train_loss": 0.9099,
-   "train_acc": 0.9941,
-   "val_loss": 0.4296,
-   "val_acc": 0.9194,
-   "grad_norm": 0.256
+   "lr": 0.006589,
+   "optimizer": "sgd_momentum",
+   "train_loss": 1.0172,
+   "train_acc": 0.9527,
+   "val_loss": 0.5023,
+   "val_acc": 0.8914,
+   "grad_norm": 1.0527
   },
   {
    "compute": 675000,
    "epoch": 15.0,
    "lr": 0.0,
-   "optimizer": "muon",
-   "train_loss": 0.9046,
-   "train_acc": 0.995,
-   "val_loss": 0.4276,
-   "val_acc": 0.9216,
-   "grad_norm": 0.2101
+   "optimizer": "sgd_momentum",
+   "train_loss": 1.0096,
+   "train_acc": 0.9564,
+   "val_loss": 0.4882,
+   "val_acc": 0.8988,
+   "grad_norm": 1.0659
   }
  ],
  "events": [
   {
-   "compute": 135000,
-   "type": "switch_optimizer",
-   "optimizer": "muon",
-   "lr": 0.17,
-   "wd": 0.0
-  },
-  {
-   "compute": 270000,
+   "compute": 146000,
    "type": "continue"
   },
   {
-   "compute": 405000,
+   "compute": 232500,
    "type": "continue"
   },
   {
-   "compute": 540000,
+   "compute": 333500,
+   "type": "set_lr",
+   "lr": 0.05
+  },
+  {
+   "compute": 435000,
+   "type": "continue"
+  },
+  {
+   "compute": 526000,
+   "type": "continue"
+  },
+  {
+   "compute": 607500,
    "type": "continue"
   }
  ],
