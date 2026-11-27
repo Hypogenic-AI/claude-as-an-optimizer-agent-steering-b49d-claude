@@ -226,3 +226,62 @@ static tuning protocol (seed 1000, validation only, same per-run budget). `test.
    (seeds 0–9: all scored arms + `frozen_ema_diag` + `claude_tuned_start`).
 4. `post` (collect + verify): 100/100 checkpoints reload on CUDA and CPU, `compute_budget_per_run = 1,350,000`,
    required arms first in the manifest.
+
+## v6 pre-registered (AutoResearch attempt from node e1687d5, 2026-11-27; written before any v6 result)
+
+**Why.** v5 left `agent_test_accuracy` (0.9383) as the only unmet property. Claude's only main-line action in v5 was
+`set_lr base_lr 0.008` at 5%, followed by an EMA final (worth ≤0.05 pp; T3/T9). The action space has no lever that
+targets generalisation. The airbench-style recipe was designed for about 10–15 epochs and runs here for 30, so that is
+where the remaining headroom most plausibly is. T10 rules out shared-recipe and inference upgrades, so the change is a
+new agent ACTION plus a free INFORMATION readout (T4 axes "actions" + "information").
+
+**Changes (harness + prompt only).**
+1. `set_regularization` action, `{"type":"set_regularization","cutout":0|4|8|12|16,"label_smoothing":0.0–0.3}`:
+   - either key is optional, it applies from the next main-line step, and it costs 0 compute;
+   - the setting persists across rollback/branch;
+   - cutout is one square per image, centre uniform, clipped at the border, applied to the normalised batch after
+     flip/translate and zero-filled (= dataset-mean pixel);
+   - cutout draws only from a separate generator seeded `seed*100003+777`, so the data-order/flip/translate stream is
+     byte-identical with or without cutout;
+   - defaults (cutout 0, ls 0.2) reproduce v5 bit-for-bit (smoke-checked);
+   - look-ahead probes accept optional `cutout` / `label_smoothing` and inherit the main line's setting otherwise
+     (40-step cap and charging unchanged).
+2. Free generalisation-gap readout in every report: train-subset accuracy and plain-CE loss per epoch on a fixed 5k
+   subset of the 45k training images (no augmentation, 4-view predictor, not charged), next to val acc/loss and the
+   gap. The same numbers are logged in every run's history.
+3. The prompt documents the action neutrally: semantics, 0 cost, current values, and "effect builds up over many
+   epochs, so a ≤40-step look-ahead cannot measure it". There is no value recommendation and no instruction to use it.
+   "`continue` is right when the evidence does not favour a change", the provenance line, the tuned table and the
+   decision memory are all kept.
+4. `random_controller` samples `set_regularization` (random cutout from the allowed set and/or ls ∈ {0, .1, .2, .3}).
+   `rule_based` and `frozen_agent` are unchanged, and `is_default` semantics are unchanged.
+5. Unscored diagnostics (`results/diagnostics/`, not in the manifest), seeds 0–9:
+   - `scripted_table_lr`: transferred start + `base_lr 0.008` at 5%, final current. This is the missing T14 control.
+   - `frozen_cutout_diag`: the same LR repair + `cutout 8` both from 5%, final current. It separates "the tool helps"
+     from "Claude's decision helps".
+   - `claude_tuned_start` is kept as in v5, and `frozen_ema_diag` is dropped.
+
+**Hypothesis.** At 30 epochs the recipe overfits: the train-subset/val gap widens over the second half of the run.
+Shown the gap readout and the lever, Claude raises regularisation at an early or mid decision (cutout 8–12, and/or
+keeps or raises ls), and possibly lowers ls late.
+
+**Predictions** (validation, n = 10 paired seeds):
+- `claude − scripted_table_lr` = +0.1 to +0.3 pp;
+- `claude − frozen` = +0.25 to +0.45 pp;
+- non-default fraction ≥ 0.35.
+
+Negative outcomes are reported as such: Claude declines the lever, or uses it and it hurts (`frozen_cutout_diag` vs
+`scripted_table_lr` measures whether cutout 8 helps at all).
+
+**Unchanged.**
+- Budget 1,350,000, batch 500, `build_model`, `predict_logits` (4-view TTA), the 45k/5k split (12345), seeds 0–9.
+- Arm set, `START_TRANSFERRED` (AdamW 4e-3), static tuning (`results/tuning/tuned.json` not re-run), frozen definition.
+- `DECISION_FRACS`, `MAX_PROBES`, the 40-step cap, compute charging, the Claude command/model and the agent-log schema.
+- `test.pt` is never loaded.
+
+**Execution (DSI Slurm, `--constraint=a100`).**
+1. v5 archived to `results/v5_previous/`.
+2. `smoke_v6` (seed 1000 → `results/smoke_v6/`).
+3. Delete stale ckpt/runs/agent_logs/diagnostics.
+4. `seeds.sbatch` array 0–9.
+5. `post` (collect + verify).

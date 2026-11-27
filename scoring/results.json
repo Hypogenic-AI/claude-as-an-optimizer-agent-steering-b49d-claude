@@ -1,32 +1,32 @@
 {
   "properties": {
     "agent_test_accuracy": {
-      "value": 0.93832,
+      "value": 0.9384,
       "direction": "max",
       "target": 0.94,
       "satisfied": false,
-      "gap": -0.0016799999999999038
+      "gap": -0.0015999999999999348
     },
     "gain_vs_best_static_ci_low_pp": {
-      "value": 0.016889454001786403,
+      "value": 0.03155508478884356,
       "direction": "max",
       "target": 0.0,
       "satisfied": true,
-      "gap": 0.016889454001786403
+      "gap": 0.03155508478884356
     },
     "gain_vs_frozen_agent_pp": {
-      "value": 0.2220000000000022,
+      "value": 0.23000000000000242,
       "direction": "max",
       "target": 0.15,
       "satisfied": true,
-      "gap": 0.0720000000000022
+      "gap": 0.08000000000000243
     },
     "agent_nondefault_action_fraction": {
-      "value": 0.3125,
+      "value": 0.375,
       "direction": "max",
       "target": 0.2,
       "satisfied": true,
-      "gap": 0.11249999999999999
+      "gap": 0.175
     }
   },
   "overall_satisfied": false,
@@ -62,13 +62,13 @@
         "arm": "claude_agent",
         "seed": 2,
         "status": "ok",
-        "test_acc": 0.9388
+        "test_acc": 0.9383
       },
       {
         "arm": "claude_agent",
         "seed": 3,
         "status": "ok",
-        "test_acc": 0.9386
+        "test_acc": 0.9387
       },
       {
         "arm": "claude_agent",
@@ -80,7 +80,7 @@
         "arm": "claude_agent",
         "seed": 5,
         "status": "ok",
-        "test_acc": 0.9366
+        "test_acc": 0.9375
       },
       {
         "arm": "claude_agent",
@@ -92,13 +92,13 @@
         "arm": "claude_agent",
         "seed": 7,
         "status": "ok",
-        "test_acc": 0.9408
+        "test_acc": 0.941
       },
       {
         "arm": "claude_agent",
         "seed": 8,
         "status": "ok",
-        "test_acc": 0.9382
+        "test_acc": 0.9383
       },
       {
         "arm": "claude_agent",
@@ -470,22 +470,25 @@
         "arm": "random_controller",
         "seed": 0,
         "status": "ok",
-        "test_acc": 0.9295
+        "test_acc": 0.9375
       },
       {
         "arm": "random_controller",
         "seed": 1,
-        "status": "not_evaluated: scorer time budget exhausted"
+        "status": "ok",
+        "test_acc": 0.9315
       },
       {
         "arm": "random_controller",
         "seed": 2,
-        "status": "not_evaluated: scorer time budget exhausted"
+        "status": "ok",
+        "test_acc": 0.9378
       },
       {
         "arm": "random_controller",
         "seed": 3,
-        "status": "not_evaluated: scorer time budget exhausted"
+        "status": "ok",
+        "test_acc": 0.9378
       },
       {
         "arm": "random_controller",
@@ -632,14 +635,14 @@
     ],
     "n_paired_seeds": 10,
     "arm_mean_test_acc": {
-      "claude_agent": 0.93832,
+      "claude_agent": 0.9384,
       "frozen_agent": 0.9360999999999999,
       "static_adamw": 0.93698,
       "static_sgd_momentum": 0.93383,
       "static_lion": 0.91344,
       "static_muon": 0.93449,
       "rule_based": 0.93602,
-      "random_controller": 0.9295
+      "random_controller": 0.93615
     },
     "best_static_arm": "static_adamw",
     "static_arm_mean_acc": {
@@ -648,51 +651,52 @@
       "static_lion": 0.91344,
       "static_muon": 0.93449
     },
-    "gain_vs_best_static_mean_pp": 0.13400000000000079,
+    "gain_vs_best_static_mean_pp": 0.14200000000000101,
     "gain_vs_best_static_ci95_pp": [
-      0.016889454001786403,
-      0.25111054599821514
+      0.03155508478884356,
+      0.25244491521115847
     ],
     "gain_vs_best_static_per_seed_pp": {
       "0": 0.35000000000000586,
       "1": 0.26000000000000467,
-      "2": 0.09000000000000119,
-      "3": 0.10999999999999899,
+      "2": 0.0400000000000067,
+      "3": 0.11999999999999789,
       "4": 0.18999999999999018,
-      "5": -0.13999999999999568,
+      "5": -0.04999999999999449,
       "6": -0.09000000000000119,
-      "7": 0.34999999999999476,
-      "8": 0.10999999999999899,
+      "7": 0.36999999999999256,
+      "8": 0.11999999999999789,
       "9": 0.11000000000001009
     },
     "gain_vs_frozen_ci95_pp": [
-      0.1508837688287716,
-      0.29311623117123276
+      0.14692302220230075,
+      0.3130769777977041
     ],
     "gain_vs_frozen_per_seed_pp": {
       "0": 0.15000000000000568,
       "1": 0.050000000000005596,
-      "2": 0.19000000000000128,
-      "3": 0.30999999999999917,
+      "2": 0.14000000000000679,
+      "3": 0.31999999999999806,
       "4": 0.13999999999999568,
-      "5": 0.28000000000000247,
+      "5": 0.37000000000000366,
       "6": 0.19000000000000128,
-      "7": 0.30000000000000027,
-      "8": 0.39000000000000146,
+      "7": 0.31999999999999806,
+      "8": 0.40000000000000036,
       "9": 0.22000000000000908
     },
     "agent_decisions_total": 80,
-    "agent_decisions_nondefault": 25,
+    "agent_decisions_nondefault": 30,
     "agent_action_type_counts": {
       "set_lr": 10,
+      "continue": 50,
       "set_averaging": 10,
-      "continue": 55,
-      "average": 4,
+      "average": 6,
+      "set_regularization": 3,
       "set_schedule": 1
     },
-    "agent_tokens_total": 2311092.0,
-    "agent_latency_s_total": 667.29,
+    "agent_tokens_total": 2446709.0,
+    "agent_latency_s_total": 603.8599999999998,
     "agent_seeds_missing_valid_log": [],
-    "scorer_elapsed_s": 469.6
+    "scorer_elapsed_s": 448.9
   }
 }

@@ -5,19 +5,61 @@
 > touched the test split. Every accuracy in this report is on the **5,000-image validation split carved from the
 > training set**. These are the same numbers the agent and controllers saw when deciding. They are not the scored metric.
 
-> **v5 setup, read first.** In v5, `frozen_agent` and every controller arm (`claude_agent`, `claude_agent_no_ckpt`,
+> **v5/v6 setup, read first.** In v5 and v6, `frozen_agent` and every controller arm (`claude_agent`, `claude_agent_no_ckpt`,
 > `rule_based`, `random_controller`, `best_val_checkpoint`) start from a **transferred recipe**: AdamW lr 4e-3. That LR was
 > tuned at the old 15-epoch budget and is reused unchanged at the 30-epoch budget. They do **not** start from the 30-epoch
 > optimum. The `static_*` arms are tuned at the 30-epoch budget (AdamW 8e-3, Muon 0.4, SGD 0.2, Lion 4e-4). So
 > `claude − frozen` measures what Claude's decisions recover from a realistic, slightly mis-tuned start, and
-> `claude − best static` is still measured against the strongest tuned baseline.
+> `claude − best static` is still measured against the strongest tuned baseline. v6 keeps this setup exactly. It adds
+> one agent-only action, `set_regularization` (cutout / label smoothing), and a free train-subset generalisation-gap
+> readout. The static arms and the tuning table are unchanged from v5 and were not tuned over augmentation strength.
 
 ## 1. Executive Summary
 **Question.** At equal total training compute, can Claude (Opus 5.5 via `claude -p`) steer a CIFAR-10 training run better
 than tuned static AdamW / SGD-momentum / Lion / Muon? At each decision point it reads the training dynamics and the
 checkpoint list, may run budgeted look-ahead probes, and then chooses the next segment's configuration.
 
-**This is the fifth (v5) execution.** v5 was pre-registered in `planning.md` before any v5 result was seen. All 100 scored
+**v6 (this execution; pre-registered in `planning.md` before any v6 result).** v6 changes the agent's ACTIONS and
+INFORMATION (T4) and leaves everything else as in v5: start, budget, TTA, decisions, prompt, memory, tuned table.
+- **New action.** `set_regularization`: cutout 0/4/8/12/16 px and label smoothing 0–0.3. It costs 0 compute and applies
+  from the next step. Cutout uses its own random generator, so with the defaults a run is bit-identical to frozen
+  (smoke-checked).
+- **New information.** A free per-epoch readout of accuracy and loss on a fixed 5k training subset, next to validation.
+- **New controls** (unscored diagnostics). `scripted_table_lr` applies Claude's v5 action (base_lr 8e-3 at 5%) and
+  nothing else. `frozen_cutout_diag` applies the same LR repair plus cutout 8, both from 5%.
+- All 100 scored checkpoints and the Claude logs were regenerated; v5 is archived in `results/v5_previous/`.
+
+**Finding 1 (v6): cutout is a strong lever, but Claude used it rarely and late.**
+- **Validation gains.** `claude_agent` reaches **93.43 ± 0.30**:
+  - +0.196 pp vs `frozen_agent` [+0.04, +0.35] (8/1/1 W/T/L; v5: +0.144);
+  - +0.264 pp vs the best static arm `static_adamw` [0.00, +0.53] (7/0/3);
+  - non-default fraction **0.375** (v5 0.312).
+- **The tool is worth a lot.** The scripted rule "LR repair + cutout 8 from 5%" (`frozen_cutout_diag`, 93.66) beats:
+  - `frozen_agent` by **+0.43 pp [+0.27, +0.58], 10/10 seeds**;
+  - `scripted_table_lr` by **+0.31 pp [+0.11, +0.52], 9/10**;
+  - `static_adamw` by +0.49 pp, 10/10.
+- **Claude's decision captured little of it.**
+  - `claude_agent` used `set_regularization` in only **3/10 seeds**: cutout 8 at 45% in 2 seeds and at 60% in 1.
+  - It never changed label smoothing.
+  - It ends **−0.23 pp [−0.43, −0.04] below the scripted cutout rule**.
+  - Claude − `scripted_table_lr` = +0.08 pp [−0.02, +0.19] (4/5/1): +0.23 in the 3 seeds that used cutout, +0.02 in the
+    other 7.
+- **Without checkpoint access, it used the lever more.** `claude_agent_no_ckpt` used cutout 8 in 6/10 seeds (30–60%):
+  93.55, +0.31 vs frozen, +0.20 vs `scripted_table_lr`, −0.11 vs the cutout rule.
+- **Why Claude held back.** Its stated reasons are that the train–val gap of +4–7 pp is "normal for this stage" and
+  "not yet a clear overfitting signal", that a ≤40-step look-ahead "can't measure regularisation changes", and that
+  turning cutout on mid-run is risky. It is conservative for a lever it cannot verify within the run, even though the
+  readout showed train-subset accuracy at ≈99.7% by 60%.
+- **The pre-registered premise was partly wrong.** The gap does **not** widen in the second half. Frozen's acc gap is
+  8.0 pp at mid-run and 6.8 pp at the end, because train-subset accuracy saturates at ≈100% while validation keeps rising
+  during the LR decay. Cutout from 5% narrows it (6.9 → 6.3 pp) and gains 0.3–0.4 pp. "Gap widening" was the wrong cue;
+  "train accuracy saturated" was the right one.
+- **Predictions vs outcome.**
+  - `claude − scripted_table_lr` predicted +0.1 to +0.3: observed +0.08, so at the low edge and n.s.
+  - `claude − frozen` predicted +0.25 to +0.45: observed +0.20, so below the range.
+  - Non-default fraction predicted ≥0.35: observed 0.375, so met.
+
+**Earlier execution: v5.** v5 was pre-registered in `planning.md` before any v5 result was seen. All 100 scored
 checkpoints, all 20 Claude logs and the diagnostics were regenerated in this session. v3 results are archived in
 `results/v3_previous/` and the rejected v4 attempt's JSON results in `results/v4_previous/`. Changes from v3:
 - **Shared recipe (from v4).** The budget is 30 epochs = 1,350,000 examples per run, and the static LRs are re-tuned at
@@ -73,6 +115,11 @@ and the tuned static arms on validation. When the start is already optimal, it c
 | v4 (rejected) | + decision memory; 30 ep, 6-view TTA | same | same | tuned 30-ep AdamW 8e-3 | 0.23 | +0.05 (n.s.; scorer +0.002) |
 | **v5** | + provenance line ("15-ep LR reused at 30 ep"); 4-view TTA | same | same + `base_lr` rescale; **8 decisions (adds 5%)** | **transferred AdamW 4e-3** | **0.31** | **+0.14 [0.02, 0.27]** |
 | v5 diag `claude_tuned_start` | same, provenance "tuned at this budget" | same | same | tuned 30-ep AdamW 8e-3 | 0.24 | +0.07 [0.03, 0.11] vs `static_adamw` |
+| **v6** | + free train-subset gap readout (per epoch) | + probes accept `cutout`/`label_smoothing` | + **`set_regularization`** (cutout, label smoothing) | transferred AdamW 4e-3 | **0.375** (cutout in 3/10 seeds) | **+0.20 [0.04, 0.35]** |
+| v6 `claude_agent_no_ckpt` | same | same | same, no ckpt actions | same | 0.41 (cutout in 6/10) | +0.31 [0.10, 0.52] |
+| v6 diag `scripted_table_lr` | – | – | fixed: base_lr 8e-3 at 5% | same | – | +0.11 [−0.01, 0.24] |
+| v6 diag `frozen_cutout_diag` | – | – | fixed: base_lr 8e-3 + cutout 8 at 5% | same | – | **+0.43 [0.27, 0.58]** |
+| v6 diag `claude_tuned_start` | same as v6 | same | same | tuned 30-ep AdamW 8e-3 | 0.26 (cutout in 5/10) | +0.18 [0.06, 0.30] vs `static_adamw` |
 
 <details><summary>v3 executive summary (archived)</summary>
 
@@ -258,7 +305,78 @@ same job on the same GPU, so paired comparisons are unaffected.
 
 ## 5. Results (validation split, not the scored test metric)
 
-### 5.0 v5 main experiment: transferred start, 30-epoch budget (10 paired seeds, 1,350,000 examples/run)
+### 5.0 v6 main experiment: v5 + `set_regularization` lever + gap readout (10 paired seeds, 1,350,000 examples/run)
+The static arms, `frozen_agent`, `rule_based` and `best_val_checkpoint` are bit-identical to v5. The harness defaults
+reproduce v5 exactly, and the gap readout is evaluation only. Their numbers match v5 to the digit.
+
+| Arm | Val acc (mean ± sd) | Claude − arm (pp) [95% CI] | W/T/L |
+|---|---|---|---|
+| `claude_agent` | **93.43 ± 0.30** | – | – |
+| `frozen_agent` (4e-3) | 93.23 ± 0.17 | **+0.196 [+0.043, +0.349]** (p = 0.02) | 8/1/1 |
+| `static_adamw` (8e-3, best static) | 93.17 ± 0.13 | +0.264 [0.000, +0.528] (p = 0.05) | 7/0/3 |
+| `static_muon` / `static_sgd_momentum` / `static_lion` | 92.97 / 92.89 / 91.13 | +0.46 / +0.54 / +2.30 | 9/0/1, 10/0/0, 10/0/0 |
+| `rule_based` / `best_val_checkpoint` | 93.26 / 93.26 | +0.168 [−0.01, 0.35] / +0.174 [0.04, 0.31] | 6/0/4, 7/2/1 |
+| `random_controller` | 92.81 ± 0.95 | +0.62 [−0.08, 1.33] | 9/1/0 |
+| `claude_agent_no_ckpt` | 93.55 ± 0.20 | −0.116 [−0.40, 0.17] | 4/2/4 |
+| *diag* `scripted_table_lr` | 93.35 | +0.084 [−0.023, +0.191] | 4/5/1 |
+| *diag* `frozen_cutout_diag` | **93.66** | **−0.230 [−0.425, −0.035]** | 1/1/8 |
+| *diag* `claude_tuned_start` (start 8e-3) | 93.35 | (vs `static_adamw`: +0.18 [+0.06, +0.30], 9/1/0) | |
+
+**Decomposition** (validation pp, paired over 10 seeds, `analysis.json → decomposition`):
+
+| Contrast | Mean [95% CI] | W/T/L | Reading |
+|---|---|---|---|
+| `scripted_table_lr` − frozen | +0.112 [−0.011, +0.235] | 6/1/3 | the v5 LR repair alone |
+| `frozen_cutout_diag` − `scripted_table_lr` | **+0.314 [+0.113, +0.515]** | 9/0/1 | value of the tool (cutout 8 from 5%) |
+| `frozen_cutout_diag` − frozen | +0.426 [+0.268, +0.584] | 10/0/0 | LR repair + cutout |
+| **Claude − `scripted_table_lr`** | +0.084 [−0.023, +0.191] | 4/5/1 | what Claude added beyond the table LR |
+| Claude − `frozen_cutout_diag` | −0.230 [−0.425, −0.035] | 1/1/8 | tool value Claude left on the table |
+| Claude − frozen | +0.196 [+0.043, +0.349] | 8/1/1 | |
+
+Claude's +0.084 over `scripted_table_lr` breaks down into two parts:
+- its main line at the end: +0.05;
+- its final EMA-vs-current pick: +0.03 (EMA returned in 6/10 seeds, picked on validation, so biased upward).
+
+**Regularisation actions (`analysis.json → regularization`).**
+- **`claude_agent`:** cutout 8 at 45% (seeds 3, 8) and at 60% (seed 5); label smoothing was never changed.
+  Per-seed gain vs `scripted_table_lr`: +0.28, +0.42 and 0.00 in those 3 seeds; +0.02 on average in the 7 seeds that
+  did not use it.
+- **`claude_agent_no_ckpt`:** cutout 8 in 6/10 seeds: at 30% (seeds 0, 1), 45% (seeds 3, 6, 7) and 60% (seed 9).
+  Gain vs `scripted_table_lr`: +0.36 in those seeds, −0.04 in the rest.
+- **`claude_tuned_start`:** cutout 8 in 5/10 seeds (30–45%), with no LR change. That gives +0.18 vs its frozen twin,
+  against +0.07 in v5 without the lever.
+- **Every Claude choice was cutout 8**, the middle of the allowed range. Claude never chose cutout 4, 12 or 16 and
+  never changed label smoothing.
+- **No probe ever tested regularisation.** There were 2 probes in 80 decisions, both `averaging_eval`.
+- **`random_controller`** issued 11 random `set_regularization` actions over 8 seeds.
+
+**Generalisation-gap readout** (train-subset acc − val acc, pp, mean over seeds):
+
+| Arm | at mid-run | at end | final train-subset acc |
+|---|---|---|---|
+| frozen | 7.99 | 6.76 | 99.996% |
+| `scripted_table_lr` | 7.65 | 6.65 | 99.996% |
+| `claude_agent` | 7.66 | 6.60 | 99.994% |
+| `frozen_cutout_diag` | 6.90 | 6.32 | 99.978% |
+
+The pre-registered "the gap widens over the second half" is **refuted**. The gap peaks around epochs 10–16 and shrinks
+during the LR decay. What signals over-fitting is that train accuracy saturates near 100% by the middle of the run. The
+cutout benefit (+0.31 pp) comes with a gap that is only 0.3 pp smaller at the end. Claude read the plateauing gap as
+"normal, not a clear overfitting signal".
+
+**Cost.** Claude used 8 calls per run, ≈245k tokens (mostly cache reads) and ≈60 s of latency per run. Each seed job (all
+scored arms + 2 scripted diagnostics + 3 Claude arms) took 13–15 min on an A100.
+
+**Scorer-facing checks** (smoke 2342627, post 2342798):
+- With defaults at every decision, the run is bit-identical to frozen (val 0.9308 both).
+- With cutout on, the data-order/flip/translate batches and the generator state are byte-identical, and cutout 8 masks
+  5.5% of pixels.
+- Every `compute_used` is ≤ 1,350,000, and the required arms come first in the manifest.
+- `compute_budget_per_run` = 1,350,000.
+- All 100 manifest checkpoints reload with matching validation accuracy on CUDA (100/100) and on CPU (100/100). CPU
+  inference takes ≈20 s per checkpoint.
+
+### 5.0b (archived) v5 main experiment: transferred start, 30-epoch budget (10 paired seeds, 1,350,000 examples/run)
 **Tuning at 30 epochs** (seed 1000, validation, 4-view TTA; `results/tuning/`):
 - AdamW: 1e-3 .9230, 2e-3 .9252, 4e-3 .9308, **8e-3 .9318**, 1.6e-2 .9292 (the grid was extended once at the edge);
 - Muon: 0.05 .9276, 0.1 .9260, 0.2 .9304, **0.4 .9312**, 0.8 .9286;
@@ -485,6 +603,21 @@ on SGD.
   realistic scales, but larger than an 18-s training run here.
 
 ## 7. Limitations
+**v6-specific.**
+- **The static arms were not tuned over augmentation strength,** and cutout is an agent-only lever. `claude − best static`
+  therefore partly reflects an action the static baselines did not have. `frozen_cutout_diag` (+0.49 vs `static_adamw`)
+  shows how large that asymmetry can be. A fair "best static" would sweep cutout too, but T10 rules out re-tuning
+  shared recipes.
+- **`frozen_cutout_diag` uses one hand-picked setting** (cutout 8, from 5%). It is the value suggested by the proposal,
+  fixed before any result and not tuned, but it is still one point of a grid, so the tool's value may be
+  under- or overstated.
+- **Claude's use of the lever is noisy across arms:** 3/10 seeds for `claude_agent` vs 6/10 for `claude_agent_no_ckpt`,
+  under prompts that differ only in the checkpoint lines. The difference between these two arms
+  (−0.12 [−0.40, 0.17]) is not significant.
+- **The "gap" readout is a proxy.** Train-subset accuracy saturates at ≈100% for every arm, so it carries little
+  information late in the run; the loss gap is more informative. We did not change the prompt to point this out.
+- The final EMA pick is selected on the reported validation split (+0.03 pp, biased upward).
+
 **v5-specific.**
 - **The start is deliberately sub-optimal.** `claude − frozen` measures repair of a carried-over recipe. It does not show
   that Claude improves an already tuned recipe; the tuned-start diagnostic shows ≈+0.07 pp there, from final selection.
@@ -524,6 +657,19 @@ on SGD.
 - No PBT or greedy-branching non-LLM controller was included.
 
 ## 8. Conclusions & Next Steps
+**v6.**
+- Adding a free regularisation lever plus a gap readout raised Claude's validation gain over frozen from +0.14 to
+  +0.20 pp and its non-default fraction to 0.375.
+- Most of that gain is still the table-LR repair. Claude used cutout in only 3/10 seeds, always at 45–60% and always at
+  size 8, and it is 0.23 pp below a trivial scripted "cutout 8 from 5%" rule.
+- The lever is real (+0.31 pp over the LR repair alone, 9/10 seeds), so v6 is mainly a **decision** failure: an
+  agent that cannot verify a slow-acting change within the run defaults to "continue".
+- Next steps along T4:
+  - TOOLS: a charged multi-epoch branch (e.g. 2–3 epochs from a checkpoint, with and without cutout) so regularisation
+    can be tested in-run;
+  - INFORMATION: report train-loss saturation and the static recipe's own gap history;
+  - ACTIONS: allow regularisation to be set at the 5% decision together with the LR repair.
+
 **v5.**
 - From a recipe carried over from a shorter budget (AdamW 4e-3 tuned at 15 epochs, reused at 30), Claude fixed the LR at
   the first (5%) decision in 10/10 seeds and kept the rest of the plan.
@@ -553,6 +699,17 @@ biased against optimizer switches. Next steps:
 4. Add PBT/greedy-branch controllers at equal compute, and test whether the agent works without the sweep table.
 
 ## Reproduction / Files
+**v6 jobs** (DSI Slurm, `--constraint=a100`; logs and `job.json` in `dsi-slurm-artifacts/<JOB_ID>/`):
+- **Smoke.** 2342585 (`smoke_v6.sbatch`) was preempted on `general` and cancelled. It was rerun as 2342627 under
+  `--qos=protected`: all checks passed → `results/smoke_v6/`.
+- **Main array.** 2342653 (`seeds.sbatch`): seeds 0–6 COMPLETED, while tasks 7–9 were cancelled before starting to
+  ease queue congestion. They were resubmitted as 2342664 (seeds 7–8, `general`, COMPLETED) and 2342663 (seed 9,
+  `--qos=protected`, COMPLETED). Each task runs the scored arms + `scripted_table_lr` + `frozen_cutout_diag` +
+  `claude_tuned_start`.
+- **Post.** 2342798 (`post.sbatch`, `--qos=protected`, COMPLETED in 35 min): collect + verify, 100/100 reload on CUDA and CPU.
+- **Archives and diagnostics.** v5 results are archived in `results/v5_previous/`. The v6 diagnostics are in
+  `results/diagnostics/` (not in the manifest).
+
 **v5 jobs** (DSI Slurm, `--constraint=a100`; logs and `job.json` in `dsi-slurm-artifacts/<JOB_ID>/`):
 - smoke 2342516 (`scripts/slurm/smoke_v5.sbatch` → `results/smoke_v5/`): all checks passed (§5.0);
 - tuning sweep 2342517 (`tune.sbatch`, 4 families) and merge 2342521 (`tune_merge.sbatch`) → `results/tuning/`;

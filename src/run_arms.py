@@ -100,6 +100,21 @@ def make_fixed_avg_policy(mode, at_frac, decay=0.99, every=None, bn="averaged"):
     return pol
 
 
+def make_scripted_policy(at_actions):
+    """v6 diagnostics (not scored): transferred start + a FIXED action at given decision indices, final = current.
+    at_actions: {decision_index: action}."""
+    def pol(tr, k, final, allow_ckpt):
+        if final:
+            return {"final": "current"}, None
+        return dict(at_actions.get(k, {"type": "continue"})), None
+    return pol
+
+
+# v6 diagnostics: decision 0 is the 5% point (DECISION_FRACS[0] == 0.05)
+SCRIPTED_TABLE_LR = {0: {"type": "set_lr", "base_lr": 8e-3}}                    # Claude's v5 main-line action only
+FROZEN_CUTOUT_DIAG = {0: {"type": "set_regularization", "cutout": 8, "base_lr": 8e-3}}   # same LR repair + cutout 8, both from 5%
+
+
 def make_rule_policy():
     state = {}
     def pol(tr, k, final, allow_ckpt):
@@ -122,7 +137,15 @@ def make_random_policy(seed, tuned):
         if final:
             opts = ["current", rng.choice(tr.ckpts)["id"]] + (["averaging"] if tr.avg is not None else [])
             return {"final": rng.choice(opts), "bn": rng.choice(["averaged", "recompute"])}, None
-        c = rng.choice(["continue", "set_lr", "switch_optimizer", "rollback", "set_wd", "average", "set_averaging"])
+        c = rng.choice(["continue", "set_lr", "switch_optimizer", "rollback", "set_wd", "average", "set_averaging",
+                        "set_regularization"])   # v6: same action space as the agent
+        if c == "set_regularization":
+            a = {"type": "set_regularization"}
+            if rng.random() < 0.7:
+                a["cutout"] = rng.choice(H.CUTOUT_SIZES)
+            if rng.random() < 0.7:
+                a["label_smoothing"] = rng.choice([0.0, 0.1, 0.2, 0.3])
+            return a, None
         if c == "set_averaging":   # v3: same action space as the agent
             a = {"type": "set_averaging", "mode": rng.choice(["ema", "swa"]), "decay": rng.choice([0.9, 0.99, 0.999]),
                  "every": rng.choice([1, 5])}
@@ -185,6 +208,7 @@ Available actions (choose exactly one 'type'; you may include extra fields):
   {"type":"branch","checkpoint":"ckN","optimizer":"...","lr":<float>}   (rollback + new optimizer config)
   {"type":"average","checkpoints":["ckN",...],"include_current":true}   (weight average + BN recompute, costs 5000)
   {"type":"set_averaging","mode":"ema|swa|off","decay":<float 0.9-0.999, ema only>,"every":<int, optional>,"end_frac":<optional float>}
+  {"type":"set_regularization","cutout":<0|4|8|12|16>,"label_smoothing":<float 0.0-0.3>}   (either key optional)
   {"type":"stop"}                                                          (end training now; current model is final)
 
 In-run running average (set_averaging): keeps a SHADOW average of the main-line weights; the main-line weights, optimizer,
@@ -204,6 +228,16 @@ data order and schedule are NOT changed by it (unless you also pass end_frac, wh
          point; every probe charged later also shortens the main line by its cost.
   - Probe averaging_eval (cost 5000) reports the BN-recomputed variant's validation accuracy next to the averaged-BN variant
     and the current model. At the FINAL decision it is cached: finalising with bn="recompute" afterwards is not charged again.
+Regularisation (set_regularization): sets the training-time regularisation of the main line from the next step on; costs 0
+compute; the setting persists (rollback / branch do not undo it) until changed again.
+  - "cutout": side length in pixels of one square patch per training image (centre uniform over the 32x32 image, clipped at
+    the border) that is set to the dataset-mean pixel, applied after the flip/translate augmentation. 0 = off (the current
+    recipe uses 0).
+  - "label_smoothing": label-smoothing coefficient of the training cross-entropy (the current recipe uses 0.2).
+  Validation evaluation is unaffected by these settings. Their effect builds up over many epochs, so a <=40-step look-ahead
+  cannot measure it. Every report includes a free generalisation-gap readout: accuracy and plain cross-entropy of the
+  current model on a fixed 5000-image subset of the training split (no augmentation, same 4-view predictor as validation)
+  next to the validation numbers, per epoch.
 All validation numbers you see are computed with the same predictor used for final scoring (4-view test-time augmentation:
 identity, horizontal flip, and a 1-pixel-shifted copy of each).
 """
@@ -231,8 +265,9 @@ def system_prompt(prov):
 SYSTEM = system_prompt(PROV_TRANSFERRED)
 
 PROBE_HELP = """Before deciding you MAY request up to {n} cheap probes (each is charged to the budget, results are discarded):
-  {{"type":"lookahead","steps":<=40,"optimizer":"<family, optional>","lr":<float, optional>,"wd":<optional>,"from_ckpt":"<ckN optional>"}}
-     -> trains a throwaway copy for `steps` batches of 500 (cost steps*500) and reports val accuracy/loss before and after.
+  {{"type":"lookahead","steps":<=40,"optimizer":"<family, optional>","lr":<float, optional>,"wd":<optional>,"from_ckpt":"<ckN optional>",
+    "cutout":<optional>,"label_smoothing":<optional>}}
+     -> trains a throwaway copy (regularisation defaults to the main line's current setting) for `steps` batches of 500 (cost steps*500) and reports val accuracy/loss before and after.
   {{"type":"average_eval","checkpoints":["ckN",...],"include_current":true}}  -> val accuracy of the weight average (cost 5000)
   {{"type":"averaging_eval"}}  -> val accuracy/loss of the in-run running average with BN recomputed, next to the current
      model's (cost 5000; only if set_averaging is on)
@@ -255,7 +290,8 @@ ANSWER = """Reply with a brief rationale (2-6 sentences) followed by ONE JSON ob
 
 def report(tr, tuned, allow_ckpt, final, prov=PROV_TRANSFERRED):
     r = [f"## Run state  (decision point; compute used {tr.compute:,} / budget {tr.budget:,} = {tr.compute / tr.budget:.0%}, remaining {tr.remaining():,})",
-         f"Batch size 500; 1 epoch = {H.EPOCH:,} examples. Model: airbench-style ResNet-less CNN (~2M params, BatchNorm, label smoothing 0.2, flip+translate aug).",
+         f"Batch size 500; 1 epoch = {H.EPOCH:,} examples. Model: airbench-style ResNet-less CNN (~2M params, BatchNorm, flip+translate aug).",
+         f"Current regularisation: label_smoothing {tr.label_smoothing:g}, cutout {tr.cutout} px (set_regularization).",
          f"Current optimizer: {tr.family}  current lr: {tr.current_lr():.6g}  base (peak) lr of the current plan: {tr.base_lr:.6g}  wd: {tr.wd:g}  schedule: {json.dumps(tr.sched)}",
          f"Provenance: {prov}.",
          f"Tuned static recipes (tuned at this {EPOCHS}-epoch budget; peak lr found by validation sweep on tuning seed 1000, "
@@ -265,6 +301,18 @@ def report(tr, tuned, allow_ckpt, final, prov=PROV_TRANSFERRED):
          "compute | epoch | optimizer | lr | train_loss | train_acc | val_loss | val_acc | mean_grad_norm"]
     for h in tr.history:
         r.append(f"{h['compute']} | {h['epoch']} | {h['optimizer']} | {h['lr']:.5g} | {h['train_loss']} | {h['train_acc']} | {h['val_loss']} | {h['val_acc']} | {h['grad_norm']}")
+    # v6: free generalisation-gap readout (fixed 5k train subset, no augmentation, 4-view predictor, plain CE)
+    te = H.evaluate_train_subset(tr.model, tr.data)
+    cur = H.evaluate(tr.model, tr.data)
+    r += ["", "## Generalisation gap (free; fixed 5000-image TRAIN subset, no augmentation, evaluated exactly like validation, plain cross-entropy)",
+          f"now: train-subset acc {te['train_eval_acc']:.4f} / loss {te['train_eval_loss']:.4f}  |  val acc {cur['val_acc']:.4f} / "
+          f"loss {cur['val_loss']:.4f}  |  gap (train - val): acc {te['train_eval_acc'] - cur['val_acc']:+.4f}, "
+          f"loss {te['train_eval_loss'] - cur['val_loss']:+.4f}",
+          "per-epoch: epoch | train-subset acc | val acc | acc gap | train-subset loss | val loss | loss gap (val - train) | cutout | label_smoothing"]
+    for h in tr.history:
+        if "train_eval_acc" in h:
+            r.append(f"{h['epoch']} | {h['train_eval_acc']} | {h['val_acc']} | {h['train_eval_acc'] - h['val_acc']:+.4f} | "
+                     f"{h['train_eval_loss']} | {h['val_loss']} | {h['val_loss'] - h['train_eval_loss']:+.4f} | {h['cutout']} | {h['label_smoothing']}")
     r += ["", "## Per-layer statistics over the last segment",
           "layer | weight_norm | relative_update | mean_grad_norm"]
     for l, s in tr.layer_stats().items():
@@ -338,7 +386,7 @@ def reason_snippet(text, n=REASON_CHARS):
 
 
 def probe_summary(p):
-    keep = ("type", "optimizer", "lr", "steps", "from_ckpt", "ckpts", "val_acc_before", "val_acc_after", "val_loss_after",
+    keep = ("type", "optimizer", "lr", "cutout", "label_smoothing", "steps", "from_ckpt", "ckpts", "val_acc_before", "val_acc_after", "val_loss_after",
             "val_acc", "val_loss", "averaging_bn_recomputed_val_acc", "averaging_bn_averaged_val_acc", "current_val_acc",
             "compute_charged", "error")
     return {k: p[k] for k in keep if k in p}
@@ -403,7 +451,8 @@ def make_claude_policy(tuned, run_name, memory=True, prov=PROV_TRANSFERRED):
                         res = tr.probe_average(list(pr.get("checkpoints", [])), bool(pr.get("include_current", True)))
                     else:
                         fc = pr.get("from_ckpt") if allow_ckpt else None
-                        res = tr.probe_lookahead(int(pr.get("steps", 20)), pr.get("optimizer"), pr.get("lr"), pr.get("wd"), fc)
+                        res = tr.probe_lookahead(int(pr.get("steps", 20)), pr.get("optimizer"), pr.get("lr"), pr.get("wd"), fc,
+                                                 pr.get("cutout"), pr.get("label_smoothing"))
                 except Exception as e:
                     res = dict(error=str(e))
                 probe_c += tr.compute - c0
@@ -515,13 +564,16 @@ def main():
         seed = int(sys.argv[2]); tuned = json.load(open(TUNED))
         start = dict(START_TRANSFERRED)      # v5: the frozen arm's (transferred) start
         odir = os.environ.get("DIAG_DIR", "results/diagnostics"); os.makedirs(odir + "/ckpt", exist_ok=True)
-        keep = os.environ.get("DIAG_ARMS", "frozen_ema_diag").split(",")   # v4: only the EMA 0.99@75% reference by default
+        keep = os.environ.get("DIAG_ARMS", "scripted_table_lr,frozen_cutout_diag").split(",")   # v6 default diagnostics
         for arm, pol in [a_p for a_p in [("frozen_ema_diag", make_fixed_avg_policy("ema", 0.75, 0.99)),
                          ("frozen_ema_diag_bnrecompute", make_fixed_avg_policy("ema", 0.75, 0.99, bn="recompute")),
                          ("frozen_swa_diag", make_fixed_avg_policy("swa", 0.75, every=5)),
                          ("frozen_swa_diag_bnrecompute", make_fixed_avg_policy("swa", 0.75, every=5, bn="recompute")),
                          ("frozen_ema_diag_d0.995_at0.6", make_fixed_avg_policy("ema", 0.6, 0.995)),
-                         ("frozen_ema_diag_d0.999_at0.45", make_fixed_avg_policy("ema", 0.45, 0.999))] if a_p[0] in keep]:
+                         ("frozen_ema_diag_d0.999_at0.45", make_fixed_avg_policy("ema", 0.45, 0.999)),
+                         # v6: tool-vs-decision controls (transferred start, fixed actions, final current)
+                         ("scripted_table_lr", make_scripted_policy(SCRIPTED_TABLE_LR)),
+                         ("frozen_cutout_diag", make_scripted_policy(FROZEN_CUTOUT_DIAG))] if a_p[0] in keep]:
             tr, _ = run_controlled(data, seed, start, pol)
             ev = H.evaluate(tr.model, data)
             hist = tr.avg["hist"] if tr.avg else []

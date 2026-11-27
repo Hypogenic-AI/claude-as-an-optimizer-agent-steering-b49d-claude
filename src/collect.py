@@ -166,7 +166,7 @@ def main():
             an["diagnostics"][arm] = dict(
                 n=len(ss), val_mean=round(100 * float(np.mean([dg[(arm, s)]["val_acc"] for s in ss])), 3),
                 paired_vs_frozen=paired(arm, "frozen_agent", tmp, ss),
-                paired_vs_static_muon=paired(arm, "static_muon", tmp, [s for s in ss if ("static_muon", s) in runs]),
+                paired_vs_static_adamw=paired(arm, "static_adamw", tmp, [s for s in ss if ("static_adamw", s) in runs]),
                 bn_averaged_minus_final_pp=dict(mean=round(float(np.mean(bias)), 3), max_abs=round(float(np.max(np.abs(bias))), 3)) if bias else None,
                 compute_used_max=max(dg[(arm, s)]["compute_used"] for s in ss))
     # v5: best static arm (by mean val) and Claude's paired gain over it
@@ -204,16 +204,62 @@ def main():
             actions=action_stats("results/diagnostics/agent_logs/claude_tuned_start_seed*.jsonl"),
             interventions=intervention_block("claude_tuned_start", tsr, ss))
 
+    # v6: regularisation lever (set_regularization) usage, generalisation gap, and the tool-vs-decision decomposition
+    allr = {**runs, **{k: v for k, v in (dg or {}).items()}}
+    def reg_block(arm, rdict):
+        per = []
+        for s in seeds:
+            if (arm, s) not in rdict:
+                continue
+            r = rdict[(arm, s)]
+            ev = [dict(frac=round(e["compute"] / H.BUDGET, 3), **{k: v for k, v in e.items() if k not in ("compute", "type")})
+                  for e in r["events"] if e.get("type") == "set_regularization"]
+            h = r["history"]
+            per.append(dict(seed=s, set_regularization=ev,
+                            final_cutout=h[-1].get("cutout"), final_label_smoothing=h[-1].get("label_smoothing"),
+                            gain_vs_frozen_pp=round(100 * (r["val_acc"] - runs[("frozen_agent", s)]["val_acc"]), 3)
+                            if ("frozen_agent", s) in runs else None,
+                            gain_vs_scripted_table_lr_pp=round(100 * (r["val_acc"] - allr[("scripted_table_lr", s)]["val_acc"]), 3)
+                            if ("scripted_table_lr", s) in allr else None))
+        used = [p for p in per if p["set_regularization"]]
+        return dict(per_seed=per, n_seeds_used=len(used), n_actions=sum(len(p["set_regularization"]) for p in per),
+                    first_use_fracs=[p["set_regularization"][0]["frac"] for p in used])
+    an["regularization"] = {a: reg_block(a, runs) for a in ["claude_agent", "claude_agent_no_ckpt", "random_controller"]}
+    tsr_ = load("results/diagnostics/runs")
+    if tsr_:
+        an["regularization"]["claude_tuned_start"] = reg_block("claude_tuned_start", tsr_)
+
+    def gap_stats(arm, rdict):
+        ss = [s for s in seeds if (arm, s) in rdict and "train_eval_acc" in rdict[(arm, s)]["history"][-1]]
+        if not ss:
+            return None
+        g = lambda s, i: 100 * (rdict[(arm, s)]["history"][i]["train_eval_acc"] - rdict[(arm, s)]["history"][i]["val_acc"])
+        mid = lambda s: len(rdict[(arm, s)]["history"]) // 2
+        return dict(n=len(ss), final_gap_acc_pp=round(float(np.mean([g(s, -1) for s in ss])), 3),
+                    mid_gap_acc_pp=round(float(np.mean([g(s, mid(s)) for s in ss])), 3),
+                    final_train_eval_acc=round(100 * float(np.mean([rdict[(arm, s)]["history"][-1]["train_eval_acc"] for s in ss])), 3))
+    an["generalisation_gap"] = {a: gap_stats(a, allr) for a in ["frozen_agent", "static_adamw", "claude_agent",
+                                                                  "scripted_table_lr", "frozen_cutout_diag"] if gap_stats(a, allr)}
+    dec = {}
+    for a, b in [("claude_agent", "frozen_agent"), ("claude_agent", "scripted_table_lr"), ("claude_agent", "frozen_cutout_diag"),
+                 ("scripted_table_lr", "frozen_agent"), ("frozen_cutout_diag", "scripted_table_lr"),
+                 ("frozen_cutout_diag", "frozen_agent"), ("claude_agent", "static_adamw"), ("frozen_cutout_diag", "static_adamw")]:
+        ss = [s for s in seeds if (a, s) in allr and (b, s) in allr]
+        if len(ss) >= 2:
+            dec[f"{a} - {b}"] = paired(a, b, allr, ss)
+    an["decomposition"] = dec
+
     # v5: comparison with archived v3 (15 ep, flip-only TTA, tuned start) and v4 (30 ep, 6-view TTA, tuned start) runs
-    prev = {v: json.load(open(f"results/{v}_previous/analysis.json")) for v in ("v3", "v4")
+    prev = {v: json.load(open(f"results/{v}_previous/analysis.json")) for v in ("v3", "v4", "v5")
             if os.path.exists(f"results/{v}_previous/analysis.json")}
     if prev:
         cur = dict(arms=an["arms"], paired_vs_claude=an["paired_vs_claude"], actions=an["actions"])
-        allv = {**prev, "v5": cur}
+        allv = {**prev, "v6": cur}
         an["versions"] = dict(
             note="validation means (pp). v3: 675k budget, flip-only TTA, start = tuned 15-ep optimum; v4: 1.35M budget, "
                  "6-view TTA, start = tuned 30-ep optimum (AdamW 8e-3); v5: 1.35M budget, 4-view TTA, 8 decisions, "
-                 "start = 15-ep recipe transferred to 30 ep (AdamW 4e-3), statics tuned at 30 ep.",
+                 "start = 15-ep recipe transferred to 30 ep (AdamW 4e-3), statics tuned at 30 ep; v6: v5 + set_regularization "
+                 "(cutout / label smoothing) action + free train-subset generalisation-gap readout.",
             arms={a: {v: allv[v]["arms"].get(a, {}).get("mean") for v in allv} for a in ARM_ORDER},
             claude_vs_frozen_pp={v: (allv[v]["paired_vs_claude"].get("frozen_agent") or {}).get("mean_pp") for v in allv},
             nondefault_fraction={v: allv[v]["actions"]["claude_agent"].get("nondefault_fraction") for v in allv})

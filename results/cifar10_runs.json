@@ -437,7 +437,7 @@
    "arm": "random_controller",
    "seed": 0,
    "checkpoint": "results/ckpt/random_controller_seed0.pt",
-   "compute_used": 1350000
+   "compute_used": 1345000
   },
   {
    "arm": "random_controller",
@@ -449,7 +449,7 @@
    "arm": "random_controller",
    "seed": 2,
    "checkpoint": "results/ckpt/random_controller_seed2.pt",
-   "compute_used": 1350000
+   "compute_used": 1345000
   },
   {
    "arm": "random_controller",
@@ -473,19 +473,19 @@
    "arm": "random_controller",
    "seed": 6,
    "checkpoint": "results/ckpt/random_controller_seed6.pt",
-   "compute_used": 1350000
+   "compute_used": 1345000
   },
   {
    "arm": "random_controller",
    "seed": 7,
    "checkpoint": "results/ckpt/random_controller_seed7.pt",
-   "compute_used": 1345000
+   "compute_used": 1350000
   },
   {
    "arm": "random_controller",
    "seed": 8,
    "checkpoint": "results/ckpt/random_controller_seed8.pt",
-   "compute_used": 1345000
+   "compute_used": 1350000
   },
   {
    "arm": "random_controller",

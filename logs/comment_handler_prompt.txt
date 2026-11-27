@@ -11,176 +11,102 @@ You are working on an existing research project. The user has provided feedback 
 Experiment-stage modification only.
 
 ## Previous attempts from this node
-There is one previous attempt from this node: attempt_1, child `f99c4fc`, **rejected**.
+None. This is the first attempt from parent node e1687d5 (v5). The attempt history for this node is empty.
 
-**What it changed (v4).** It kept the agent/frozen start at the best tuned recipe and changed four things:
-- budget raised to 30 epochs (1.35M examples per run);
-- 6-view TTA (identity/flip × {0, (−1,−1), (+1,+1)} reflect shifts) in `predict_logits` and in harness validation;
-- re-tuning at the new budget, with grids extended at the edges;
-- a "previous decisions" memory block in the Claude prompt.
+Where the v5 parent stands (public scorer output):
+- Three properties are already satisfied:
+  - `agent_nondefault_action_fraction` = 0.3125;
+  - `gain_vs_frozen_agent_pp` = +0.222, with a per-seed CI of [0.15, 0.29] and 10/10 seeds positive;
+  - `gain_vs_best_static_ci_low_pp` = +0.017. The best static arm is `static_adamw` (8e-3); the mean gain over it is +0.134.
+- The one unsatisfied property, and the bottleneck, is **`agent_test_accuracy`**: 0.93832 for `claude_agent`.
+- The scorer evaluated all 60 required runs. It ran out of time on most recommended arms, which does not affect any property.
 
-**What it achieved.**
-- `agent_test_accuracy` rose from 0.929 to 0.937.
-- `gain_vs_best_static_ci_low_pp` improved from −0.157 to −0.034.
-- `agent_nondefault_action_fraction` was 0.238, still meeting its target.
+What Claude does in v5:
+- Its only main-line action is `set_lr base_lr 0.008` at the 5% decision.
+- After that it enables an EMA and picks EMA-vs-current at the end. Earlier attempts (T3, T9) show that averaging is worth at most ≈0.05 pp.
+- `set_wd` exists but was never used, and probes are rare.
 
-**Why it was rejected.**
-- **`gain_vs_frozen_agent_pp` fell from +0.006 to +0.0017.** After re-tuning, the tuned AdamW optimum moved to 8e-3. That
-  became the start, so frozen equals the best static arm. On that start, Claude's only lever was the EMA-vs-current
-  final pick, which is worth about 0 (whiteboard T8/T9). The memory block did not unlock any LR, cooldown or branch
-  interventions.
-- **The scorer ran out of time.** The 6-view TTA roughly tripled CPU inference cost. The scorer hit its time budget, so
-  `static_muon` seeds 6–9 and all recommended arms were never evaluated. Only 6 paired seeds counted.
-
-**Tuning results at 30 epochs (seed 1000, val, from `git show f99c4fc:results/tuning/*.json`).**
-
-| Optimizer | Val acc by LR |
-|---|---|
-| AdamW | 1e-3: 92.34, 2e-3: 92.76, **4e-3: 93.16**, **8e-3: 93.40**, 1.6e-2: 93.20 |
-| Muon | 0.2: 93.12, 0.4: 93.20, 0.8: 93.06 |
-| SGD | best is 0.2, at 92.76 |
-
-The 15-epoch-tuned AdamW recipe (4e-3) is therefore about 0.24 pp worse than the 30-epoch optimum when it is reused at
-30 epochs.
-
-**Lesson.** Across v1–v4, on a start that is already optimally tuned, no evidence-checkable lever is worth more than
-about 0.05 pp. To measure Claude's decisions, the agent and frozen arms need a start with real, realistic headroom. The
-best-static comparison then stays the honest bar.
+The action space has no lever that targets *generalisation* (regularisation strength). On a 30-epoch budget with a recipe designed for about 10–15 epochs, that is where the remaining headroom is most likely to be. User priority T10 rules out shared-recipe or inference upgrades, so the extra accuracy has to come from a new *agent action*.
 
 ## Proposed modification
-**v5: v4's stronger recipe (with a cheaper TTA), plus a realistic "recipe transferred from a shorter budget" start for the
-agent and controller arms, plus one early decision point.** This keeps the research question fixed: can Claude steering
-at equal compute beat tuned static optimizers and beat the same harness with its decisions frozen? It changes the
-*starting configuration* shared by `claude_agent`, `frozen_agent`, `rule_based`, `random_controller`,
-`best_val_checkpoint` and `claude_agent_no_ckpt`. Under `scoring/interface.md`, frozen must share the agent's start, but
-that start need not be the best tuned recipe. The static arms stay fully tuned at the new budget, so
-`gain_vs_best_static_*` is still measured against the strongest tuned baseline.
+**Add one ACTION lever (T4 axis "actions"): in-run regularisation control, `set_regularization`, plus a free overfitting readout (information).** Everything else stays as in v5.
 
-**1. Bring back v4's harness from the rejected child, then fix TTA cost.** Use `git show f99c4fc:<path>` as the starting
-point for `src/harness.py`, `src/cifar_model.py`, `src/run_arms.py`, `src/collect.py` and `scripts/slurm/*`. Read and
-re-check them; do not copy blindly. That brings back:
-- `BUDGET = 30*EPOCH`;
-- budget-derived prompt strings and reserves;
-- extended tuning grids;
-- the decision-memory block (keep it, it is harmless).
+1. **Harness (`src/harness.py`).**
+   - **Fields.** Add `Trainer.cutout` (int px, default 0) and `Trainer.label_smoothing` (default 0.2, the current hard-coded value in `Trainer.step`).
+   - **Label smoothing.** `step()` uses `self.label_smoothing` for main-line steps. Look-ahead probes inherit the trainer's current values, or the values the probe specifies (see the action below).
+   - **Cutout.** Square cutout (zero-fill after normalisation, or fill with the mean pixel value before normalisation; pick one and document it). Applied after flip/translate. It must be drawn from a **separate** `torch.Generator` seeded from (seed, 777). This keeps the flip/translate/data-order stream byte-identical whether or not cutout is on. With cutout = 0 and ls = 0.2, the run must stay **bit-identical to frozen**; the smoke job checks this.
+   - **The `set_regularization` action:**
+     `{"type":"set_regularization","cutout":0|4|8|12|16,"label_smoothing":0.0–0.3}`.
+     Either key is optional. It applies from the next step and costs no compute.
+     - `random_controller`: add it to the sampled action set.
+     - `rule_based`: unchanged.
+     - `frozen_agent`: never uses it.
+     - `is_default` semantics are unchanged: this action is non-default.
+   - **Look-ahead probes.** Accept optional `cutout` and `label_smoothing` keys. The 40-step cap and charging stay unchanged.
+2. **Information (`src/run_arms.py`, `report`).**
+   - **New report line.** Add a free generalisation-gap line to every report. It shows the training-split accuracy and loss on a fixed 5k subset of the 45k train images, without augmentation, evaluated like validation and not charged. It sits next to the val accuracy and loss and shows the per-epoch gap trend.
+   - **Action documentation.** Document `set_regularization` neutrally in `SYSTEM`. State the semantics and that it costs 0 compute. Say that regularisation changes act over many epochs, so ≤40-step probes cannot measure them. Keep "`continue` is right when the evidence does not favour a change". **Do not** recommend values or tell the agent to use it.
+   - **Unchanged.** Keep the provenance line, the tuned table and the decision memory as they are.
+3. **Unscored diagnostics (`results/diagnostics/`, not in the manifest)**, on seeds 0–9 in the same array job. They separate "the tool helps" from "Claude's decision helps":
+   - `frozen_cutout_diag`: the transferred start with a fixed rule (`base_lr` 0.008 at 5%, as Claude does, then `cutout` 8 from 5%) and final current;
+   - `scripted_table_lr`: `base_lr` 0.008 at 5% and nothing else. This is the missing control from T14.
 
-Then cut `predict_logits` TTA to **4 views**: identity, horizontal flip, identity shifted (−1,−1), and flip shifted
-(+1,+1), all with reflect padding and equal weights.
-- It must stay deterministic, run on CPU and CUDA, and be safe for N ≤ 1000.
-- Harness validation evals use the same function.
-- In the smoke job, measure CPU inference time for 10k images with `torch.set_num_threads(5)`. Compare the v3 flip-only
-  TTA, the v4 6-view TTA and the new 4-view TTA. Require the new one to cost at most about 2× flip-only.
-- If it costs more, fall back to identity + flip + one shifted flip (3 views).
+   Two extra 30-epoch trainings add about 4 min per seed job. If the wall-clock limit is tight, drop `frozen_cutout_diag` first.
+4. **Execution (DSI Slurm only).** Read `.claude/skills/dsi-slurm-native/SKILL.md` and follow it. Put `--constraint=a100` on every GPU job. Every job writes its logs and `job.json` under `dsi-slurm-artifacts/<JOB_ID>/`. The login node does orchestration only: no training, eval, smoke or verify there.
+   1. Archive the v5 results to `results/v5_previous/` (JSONs, agent logs and analysis; checkpoints optional).
+   2. Run the smoke job on seed 1000 to `results/smoke_v6/`. It checks:
+      - bit-identity of frozen vs `set_regularization` with defaults;
+      - that cutout leaves the main stream unchanged;
+      - that one Claude run completes.
+   3. **Tuning is not re-run.** The static arms and `tuned.json` are kept as-is.
+   4. Delete stale `results/ckpt/*.pt`, `runs/`, `agent_logs/` and diagnostics.
+   5. Run the main array over seeds 0–9 (all scored arms + the two diagnostics + `claude_tuned_start` if time allows).
+   6. Run `post` (collect + verify). Checks:
+      - required arms come first in the manifest;
+      - `compute_budget_per_run` = 1,350,000;
+      - all checkpoints reload on CPU and CUDA.
+5. **Docs.**
+   - `planning.md` gets a "v6 pre-registered" block, written before any result. It states the hypothesis and predictions below.
+   - REPORT.md gets a new v6 row in the variant table (information / tools / actions) and a decomposition: Claude vs `scripted_table_lr` vs `frozen_cutout_diag`.
+   - Report the regularisation actions Claude took and when, plus the per-seed effects.
 
-**2. Make the manifest robust to scorer truncation.** In `src/collect.py`, write `results/cifar10_runs.json` with all
-required arms first: `claude_agent`, `frozen_agent`, then the four `static_*` arms, ordered seed 0–9 inside each arm.
-Recommended arms go after them. Keep all arms listed; only the order changes.
+**Hypothesis (pre-register).** At 30 epochs the airbench-style recipe overfits: the report will show a train-val gap that widens over the second half of the run. Shown the gap readout and the lever, Claude raises regularisation (cutout 8–12 and/or keeps or raises label smoothing) at an early or mid decision, and possibly lowers label smoothing late.
 
-**3. New shared start (main change; pre-register it in `planning.md` before any v5 result).**
-- **Start recipe:** AdamW lr **4e-3**, WD 0.05, 0.5-epoch warmup and linear decay to 0 over the 30-epoch budget. This is
-  exactly the recipe tuned at the 15-epoch budget (v1–v3), reused unchanged at 30 epochs. It models the common practice
-  of carrying a recipe over from a shorter run without re-tuning.
-- **Who uses it:** `frozen_agent` = this recipe with every decision set to continue. `claude_agent`,
-  `claude_agent_no_ckpt`, `rule_based`, `random_controller` and `best_val_checkpoint` all start from it too.
-- **Static arms:** `static_*` are tuned at 30 epochs on seed 1000 as in v4, so `static_adamw` = 8e-3.
-- **Prompt:** state the provenance truthfully and neutrally: "the current recipe is the best LR from a 15-epoch sweep,
-  reused at this 30-epoch budget; the static table below was tuned at this 30-epoch budget". Keep the tuned-static table
-  as before. Keep "`continue` is right when the evidence does not favour a change". Do not tell the agent which action
-  to take.
-- **Check `set_lr`:** it must rescale the base LR of the remaining warmup/linear-decay schedule, so the rest of the
-  schedule matches what the new base LR would give from that point. It must not set a constant LR. If it does not do
-  this, fix it and document the fix.
+**Predictions** (validation, n = 10 seeds):
+- `claude − scripted_table_lr`: +0.1 to +0.3 pp;
+- `claude − frozen`: +0.25 to +0.45 pp;
+- non-default fraction ≥ 0.35.
 
-**4. Add one earlier decision point.** Set `DECISION_FRACS` = 0.05, 0.15, 0.30, 0.45, 0.60, 0.75, 0.90, plus the final
-decision. This gives 8 logged decisions per run, so an LR fix can be applied after about 1.5 epochs instead of 4.5. It is
-the same for every controller arm. Frozen is unaffected, since it always continues.
-
-**5. Optional unscored diagnostic.** Add `claude_tuned_start`: Claude starting at AdamW 8e-3, whose frozen twin is
-`static_adamw`. Run it on seeds 0–9 in `results/diagnostics/` (not in the manifest), so REPORT.md can show tuned-start
-vs transferred-start behaviour under the same v5 harness. Drop it if the time budget is tight.
-
-**Execution (DSI Slurm only).** Read `.claude/skills/dsi-slurm-native/SKILL.md` and follow it. Every smoke test,
-tuning job, training run, collect and verify step runs as an `sbatch` job. Each job writes its logs and `job.json` under
-`dsi-slurm-artifacts/<JOB_ID>/`. The login node is for editing, submitting and reporting only. Use `--constraint=a100`
-on all jobs (about 10 min per seed).
-
-1. **Smoke job, seed 1000, into `results/smoke_v5/`.** It checks four things:
-   - `frozen_agent` reproduces the 30-epoch tuning run at AdamW 4e-3 bit-for-bit (val 0.9316), or the mismatch is
-     explained;
-   - every `compute_used` ≤ 1,350,000;
-   - the TTA gives matching predictions on CPU and CUDA, and passes the timing check above;
-   - one Claude run completes, with its decision log and the memory block present.
-2. **Tuning job.** Re-run tuning, or reuse it if `results/tuning/` already holds the v4 30-epoch results produced by
-   this code and they are reproduced by the smoke check. The TTA change means validation numbers shift, so re-running
-   is preferred.
-3. **Main array, seeds 0–9.**
-   - Archive the current results to `results/v3_previous/` if they are not already archived there.
-   - Delete stale `results/ckpt/*.pt` and agent logs first.
-   - Run all scored arms, plus `frozen_ema_diag` and the optional `claude_tuned_start`.
-4. **Collect and verify jobs.** Check that 100/100 checkpoints reload on CPU and CUDA, that
-   `compute_budget_per_run` = 1,350,000, and that the required arms are first in the manifest.
+A negative result is also informative: Claude declines the lever, or uses it and it hurts. Report it either way.
 
 ## Keep fixed
 - Do not rerun resource finding.
 - Do not modify scoring/interface.md.
 - Do not read or modify hidden scoring files.
 - Keep the research question fixed.
-- Keep the following unchanged:
-  - the model architecture (`build_model`) and the 45k/5k split (seed 12345);
-  - seeds 0–9 and the arm set;
-  - the Claude command (`claude -p --output-format json --model claude-opus-5-5`);
-  - `MAX_PROBES` = 3, the 40-step probe cap, and the v3 averaging lever with its free averaged-BN final;
-  - charging of probes, branches and BN recompute;
-  - the agent-log schema and `is_default` semantics (default = the frozen arm's action);
-  - the static tuning protocol: seed 1000, validation only, the same per-run budget.
-- Never load `test.pt`. Every decision and selection uses validation only.
-- Do not tune the start recipe on test or on evaluation seeds. 4e-3 is fixed in advance as the earlier-budget optimum.
+- Keep these unchanged:
+  - **Run setup:** budget 1,350,000, batch 500, model (`build_model`), `predict_logits` (4-view TTA), the 45k/5k split (seed 12345), seeds 0–9;
+  - **Arms and baselines:** the arm set, the transferred start (`START_TRANSFERRED`, AdamW 4e-3), the static tuning results and the frozen definition;
+  - **Decision protocol:** `DECISION_FRACS`, `MAX_PROBES`, the 40-step probe cap, compute charging, the Claude command/model and the agent-log schema.
+- `test.pt` is never loaded. All decisions use validation or training data only.
 
 ## Expected artifacts to update
-- `src/cifar_model.py`: the 4-view `predict_logits`.
-- `src/harness.py`:
-  - `BUDGET`;
-  - `DECISION_FRACS`;
-  - `set_lr` semantics, checked and fixed if needed;
-  - validation eval through the new TTA.
-- `src/run_arms.py`:
-  - the shared transferred start (AdamW 4e-3) for all controller arms;
-  - the provenance line in the prompt;
-  - budget-derived strings;
-  - the memory block;
-  - the optional `claude_tuned_start` diagnostic.
-- `src/collect.py`: manifest ordering (required arms first), the new budget, and analysis rows for v5 vs v4 vs v3.
-- `scripts/slurm/*.sbatch`: `smoke_v5`, `--constraint=a100`, and time limits.
-- Fresh `results/tuning/`, `results/cifar10_runs.json`, `results/ckpt/*.pt`, `results/agent_logs/*.jsonl`,
-  `results/runs/`, `results/analysis.json`, `results/diagnostics/` and `results/smoke_v5/`.
-- `planning.md`: a v5 section pre-registered before any results. It must state the start change and why: on optimally
-  tuned starts, v1–v4 showed ≈0 headroom for any checkable lever, and a recipe carried over from a shorter budget is the
-  realistic case where in-run steering could matter.
-- `REPORT.md`:
-  - validation-only v5 results;
-  - prominent wording that frozen now starts from the transferred recipe, not from the 30-epoch optimum, while the static
-    arms are tuned at 30 epochs;
-  - the v1–v5 variants table (information/tools/actions/start, and effect) per whiteboard T4;
-  - non-default rate, probe use, and tokens/latency per run;
-  - the tuned-start diagnostic, if it was run.
+- `src/harness.py`: cutout (separate RNG), the label-smoothing field, the `set_regularization` action, probe keys, and the train-subset eval readout.
+- `src/run_arms.py`: the prompt doc, the report gap line, the random-controller action set, the two diagnostic policies, and the archive/version tag.
+- `src/collect.py`: analysis of the regularisation actions and the diagnostic decomposition.
+- Smoke script and Slurm scripts under `scripts/slurm/` (`smoke_v6`; `seeds.sbatch` with the new diagnostics).
+- Regenerated `results/cifar10_runs.json`, `results/ckpt/*.pt`, `results/agent_logs/*.jsonl`, `results/runs/`, `results/analysis.json`, `results/diagnostics/`, and the `results/smoke_v6/` and `results/v5_previous/` archives.
+- `planning.md` (v6 block) and `REPORT.md` (v6 section, variant table, limitations). The limitations should include that static arms were not tuned over augmentation strength and that cutout is an agent-only lever.
 
 ## Success expectation
-- **`gain_vs_frozen_agent_pp`** should rise clearly above the parent's +0.006, to about +0.1–0.25 pp.
-  - Frozen keeps 4e-3 for the whole 30-epoch run, which is about 0.2 pp below the 30-epoch optimum on validation.
-  - Claude sees the provenance and the 30-epoch tuned table. It is expected to apply `set_lr` toward about 8e-3 at the
-    5% or 15% decision (as in v2 D2b, where it repaired the LR in 5/5 seeds).
-  - The averaging final is still available on top of that.
-- **`gain_vs_best_static_ci_low_pp`** should improve on the parent's −0.157, to roughly −0.10 to 0.
-  - After the LR fix, Claude's trajectory is close to `static_adamw` at 8e-3, the expected best static arm, so per-seed
-    differences should be small.
-  - With 10 seeds actually scored, the CI narrows.
-- **`agent_test_accuracy`** should be about 0.935–0.938, well above the parent's 0.929. This comes from the 30-epoch
-  budget plus 4-view TTA, with a small loss from the 5% spent at the lower LR.
-- **`agent_nondefault_action_fraction`** should be about 0.25–0.4 (8 decisions per run, with `set_lr` plus
-  `set_averaging` plus the final averaging in most seeds). This keeps it ≥ 0.2.
-- **Scorer coverage:** all required arms on all 10 seeds should now be evaluated within the scorer's time budget.
-- **Main risk:** Claude may raise the LR only partway (to about 6e-3) or wait until the 15% decision. The gain vs frozen
-  would then be smaller, but it should still be clearly positive.
+- **`agent_test_accuracy` (the bottleneck):** expected to rise from 0.9383 by about +0.15–0.35 pp, into the ≈0.940–0.942 range. The LR repair is kept, and better-regularised 30-epoch training adds to it.
+- **`gain_vs_frozen_agent_pp`:** expected to rise from +0.22, because frozen stays at 4e-3 with no regularisation change.
+- **`gain_vs_best_static_ci_low_pp`:** expected to stay above 0 and widen. `static_adamw` is unchanged and the lever is agent-only.
+- **`agent_nondefault_action_fraction`:** expected to stay ≥ 0.31 (one or two extra non-default actions per run).
+
+**Main risks.**
+- Claude may not use the lever. Then the scores stay roughly at v5, the outcome is reported as a negative result, and `scripted_table_lr` still adds the T14 control.
+- Cutout could hurt at this width/budget. The `frozen_cutout_diag` arm detects this, and Claude's gap readout should discourage strong settings.
 
 
 
@@ -327,6 +253,26 @@ At 30 epochs, EMA 0.99 from 75% is exactly neutral (-0.002pp vs frozen); Claude'
 _by user (research direction 6: priority)_
 
 USER PRIORITY: do NOT spend iterations on shared-recipe or inference upgrades (longer budget, TTA, architecture, re-tuning). They raise every arm equally, leave the agent's contribution near zero, and the scorer rejects them (attempt from 09db76c: test acc 0.937 but gain vs frozen fell to +0.002). Each iteration must change the AGENT's design (information / tools / actions / decision cadence, T4-T6) and aim at gain_vs_frozen_agent_pp. Next concrete step: implement the 10% decision cadence (T6) together with longer branch-and-keep-best probes, so in-run changes to LR/WD/optimizer can show their effect.
+
+### T11 - code_pattern [src/cifar_model.py]
+_by comment_handler@09db76c_
+
+v5 4-view TTA (id, hflip, id shift(-1,-1), hflip shift(+1,+1), reflect, equal weights, views run one at a time): CPU 10k imgs @5 threads = 50.8s vs flip-only 25.4s (2.0x) vs v4 6-view 76.4s (3.0x). 6-view made the scorer time out in v4; 4-view costs ~0.08pp val vs 6-view on one model.
+
+### T12 - insight [src/harness.py, src/run_arms.py]
+_by comment_handler@09db76c_
+
+v5 30-ep tuning with 4-view val (seed 1000): adamw 4e-3 .9308, 8e-3 .9318 (best), 1.6e-2 .9292; muon 0.4 .9312; sgd 0.2 .9292; lion 4e-4 .9128. The 'transferred 15-ep recipe' (adamw 4e-3) headroom on the tuning seed is only ~0.1pp, not the 0.24pp seen with 6-view in v4.
+
+### T13 - code_pattern [src/harness.py]
+_by comment_handler@09db76c_
+
+set_lr now has base_lr (rescales lr0 of the remaining planned schedule, warmup/t0/shape kept) and lr_scale (same); 'lr' = current LR then decay from now. Trainer.base_lr tracks the plan's peak. Smoke verifies exact equality vs a fresh 8e-3 schedule. With this, Claude used {'type':'set_lr','base_lr':0.008} at the 5% decision in the smoke run.
+
+### T14 - insight [src/harness.py, src/run_arms.py]
+_by comment_handler@09db76c_
+
+v5 result (val): transferred start AdamW 4e-3 (15-ep optimum) at 30 ep + provenance line + 5% decision -> Claude set base_lr 0.008 at 5% in 10/10 seeds (no probes), then EMA; claude-frozen +0.144pp [0.015,0.273], claude-static_adamw +0.212 [0.0,0.424], nondefault 0.31. Mostly main-line (+0.18 vs pure 8e-3, sd 0.32 -> noisy); on eval seeds pure 8e-3 was -0.07 vs 4e-3. Tuned-start diag: Claude never touches LR, +0.07 from EMA final. Missing control: a scripted 'apply the table LR at first decision' arm.
 
 --- END UNTRUSTED TIPS ---------------------------------------
 

@@ -19,6 +19,10 @@ DECISION_FRACS = [0.05, 0.15, 0.3, 0.45, 0.6, 0.75, 0.9]   # v5: 7 mid-run decis
 WARMUP = 45 * BS                     # half epoch warmup (examples)
 BN_RECOMPUTE = 5000                  # examples charged for BN-stat recomputation
 AVG_DECAY_RANGE = (0.9, 0.999)       # v3: allowed EMA decay range for the in-run running average
+CUTOUT_SIZES = (0, 4, 8, 12, 16)    # v6: allowed square-cutout sizes (px) for set_regularization
+LS_RANGE = (0.0, 0.3)                # v6: allowed label-smoothing range
+DEFAULT_LS = 0.2                     # v1-v5 hard-coded label smoothing (unchanged default)
+N_TRSUB = 5000                       # v6: fixed non-augmented train subset for the free generalisation-gap readout
 FAMILIES = ["adamw", "sgd_momentum", "lion", "muon"]
 DEFAULT_WD = {"adamw": 0.05, "sgd_momentum": 5e-4, "lion": 0.5, "muon": 0.0}
 
@@ -31,7 +35,9 @@ def load_data():
     tr, va = perm[N_VAL:], perm[:N_VAL]
     imgs, labs = d["images"], d["labels"]
     data = dict(train_x=preprocess(imgs[tr].to(DEV)), train_y=labs[tr].to(DEV),
-                val_u8=imgs[va].to(DEV), val_y=labs[va].to(DEV))
+                val_u8=imgs[va].to(DEV), val_y=labs[va].to(DEV),
+                # v6: first 5k of the 45k training images (fixed by the split seed), raw uint8, for the gap readout only
+                trsub_u8=imgs[tr[:N_TRSUB]].to(DEV), trsub_y=labs[tr[:N_TRSUB]].to(DEV))
     return data
 
 
@@ -50,6 +56,28 @@ def augment(x, gen):
             if m.any():
                 out[m] = xp[m, :, i:i + 32, j:j + 32]
     return out
+
+
+def cutout(x, size, gen):
+    """v6: square cutout (DeVries & Taylor 2017), one square per image, centre uniform over the image, clipped at the
+    border. Applied to the NORMALISED batch after flip/translate and zero-filled, i.e. filled with the per-channel dataset
+    mean pixel. Draws only from `gen` (a generator separate from the data-order/flip/translate stream); size 0 = no-op
+    without touching any generator."""
+    if not size:
+        return x
+    n, _, h, w = x.shape
+    cy = torch.randint(0, h, (n, 1, 1), device=x.device, generator=gen)
+    cx = torch.randint(0, w, (n, 1, 1), device=x.device, generator=gen)
+    ys = torch.arange(h, device=x.device).view(1, h, 1)
+    xs = torch.arange(w, device=x.device).view(1, 1, w)
+    lo = size // 2
+    m = (ys >= cy - lo) & (ys < cy - lo + size) & (xs >= cx - lo) & (xs < cx - lo + size)
+    return x.masked_fill(m.unsqueeze(1), 0.0)
+
+
+def cutout_gen(seed):
+    """v6: cutout RNG for a run, derived from (seed, 777) and independent of every other stream."""
+    return torch.Generator(device=DEV).manual_seed(int(seed) * 100003 + 777)
 
 
 class Stream:
@@ -157,6 +185,18 @@ def evaluate(model, data):
                 val_loss=F.cross_entropy(logits, y).item())
 
 
+@torch.no_grad()
+def evaluate_train_subset(model, data):
+    """v6 (free, not charged): accuracy / plain cross-entropy on a FIXED 5k subset of the 45k training images, without
+    augmentation, through the same 4-view predictor as validation -> generalisation-gap readout."""
+    model.eval()
+    logits = torch.cat([predict_logits(model, x) for x in data["trsub_u8"].split(1000)])
+    y = data["trsub_y"]
+    model.train()
+    return dict(train_eval_acc=(logits.argmax(1) == y).float().mean().item(),
+                train_eval_loss=F.cross_entropy(logits, y).item())
+
+
 LAYERS = ["whiten", "block1.conv1", "block1.conv2", "block2.conv1", "block2.conv2",
           "block3.conv1", "block3.conv2", "norm(biases)", "head"]
 
@@ -168,6 +208,16 @@ def layer_of(name):
         if name.startswith(l):
             return l
     return "other"
+
+
+def snap_cutout(v):
+    """v6: nearest allowed cutout size."""
+    v = float(v)
+    return min(CUTOUT_SIZES, key=lambda c: abs(c - v))
+
+
+def clip_ls(v):
+    return round(min(LS_RANGE[1], max(LS_RANGE[0], float(v))), 4)
 
 
 # ----------------------------------------------------------------- trainer
@@ -197,6 +247,10 @@ class Trainer:
         # v3: shadow running average of main-line weights (EMA or tail-uniform/SWA); None = off
         self.avg = None
         self._avg_cache = None     # (version, BN-recomputed model) from the last averaging_eval probe
+        # v6: regularisation state (agent-controllable via set_regularization). Defaults reproduce v1-v5 exactly.
+        self.cutout = 0
+        self.label_smoothing = DEFAULT_LS
+        self.cut_gen = cutout_gen(seed)   # separate generator: data order / flip / translate stream is unaffected
 
     # --- v3: in-run weight averaging (shadow copy; never touches main-line weights, RNG or data stream)
     @torch.no_grad()
@@ -327,16 +381,20 @@ class Trainer:
         return res
 
     # --- one training step on the main line
-    def step(self, model=None, opts=None, stream=None, lr=None, record=True):
+    def step(self, model=None, opts=None, stream=None, lr=None, record=True, cut=None, ls=None, cut_gen=None):
         main = model is None
         model = model or self.model
         opts = opts or self.opts
         stream = stream or self.stream
         lr = self.current_lr() if lr is None else lr
+        cut = self.cutout if cut is None else cut
+        ls = self.label_smoothing if ls is None else ls
         x, y = stream.next()
+        if cut:
+            x = cutout(x, cut, cut_gen if cut_gen is not None else self.cut_gen)
         with torch.autocast("cuda", dtype=torch.bfloat16):
             out = model(x)
-        loss = F.cross_entropy(out.float(), y, label_smoothing=0.2)
+        loss = F.cross_entropy(out.float(), y, label_smoothing=ls)
         loss.backward()
         for opt, mult in opts:
             for g in opt.param_groups:
@@ -370,6 +428,9 @@ class Trainer:
                    train_acc=round(self.seg["acc"] / n, 4), val_loss=round(ev["val_loss"], 4),
                    val_acc=round(ev["val_acc"], 4),
                    grad_norm=round(sum(self.seg["gnorm"]) / max(1, len(self.seg["gnorm"])), 4))
+        te = evaluate_train_subset(self.model, self.data)       # v6: free generalisation-gap readout
+        rec.update(train_eval_acc=round(te["train_eval_acc"], 4), train_eval_loss=round(te["train_eval_loss"], 4),
+                   cutout=self.cutout, label_smoothing=self.label_smoothing)
         self.history.append(rec)
         if self.avg is not None:
             ap = self.avg_eval_approx()
@@ -461,7 +522,7 @@ class Trainer:
         return self.budget - self.compute
 
     # --- probes (discarded branches; charged)
-    def probe_lookahead(self, steps, family=None, lr=None, wd=None, from_ckpt=None):
+    def probe_lookahead(self, steps, family=None, lr=None, wd=None, from_ckpt=None, cutout=None, label_smoothing=None):
         steps = int(max(1, min(steps, 40)))
         steps = min(steps, self.remaining() // BS)
         if steps <= 0:
@@ -480,14 +541,18 @@ class Trainer:
                 o.load_state_dict(copy.deepcopy(sd))
         self.n_probe += 1
         st = Stream(self.data, self.seed * 1000 + 17 + self.n_probe)
+        cut = snap_cutout(cutout) if cutout is not None else self.cutout        # v6: probe regularisation (inherits)
+        ls = clip_ls(label_smoothing) if label_smoothing is not None else self.label_smoothing
+        pg = cutout_gen(self.seed * 1000 + 17 + self.n_probe)
         before = evaluate(m, self.data)
         losses = []
         for i in range(steps):
             ramp = min(1.0, (i + 1) / 5) if fam != src_fam else 1.0
-            losses.append(self.step(model=m, opts=opts, stream=st, lr=lr * ramp, record=False).item())
+            losses.append(self.step(model=m, opts=opts, stream=st, lr=lr * ramp, record=False, cut=cut, ls=ls,
+                                    cut_gen=pg).item())
         after = evaluate(m, self.data)
         del m, opts
-        return dict(type="lookahead", optimizer=fam, lr=lr, wd=wd, steps=steps, from_ckpt=from_ckpt or "current",
+        return dict(type="lookahead", optimizer=fam, lr=lr, wd=wd, cutout=cut, label_smoothing=ls, steps=steps, from_ckpt=from_ckpt or "current",
                     compute_charged=steps * BS, val_acc_before=round(before["val_acc"], 4),
                     val_acc_after=round(after["val_acc"], 4), val_loss_after=round(after["val_loss"], 4),
                     train_loss_first5=round(sum(losses[:5]) / len(losses[:5]), 4),
@@ -520,6 +585,12 @@ class Trainer:
             self.model.load_state_dict(m.state_dict()); del m
             self._reinit_avg()
             applied.update(checkpoints=ids, include_current=inc)
+        if t == "set_regularization":
+            # v6: takes effect from the next main-line step; costs 0 compute; persists across rollback/branch
+            if "cutout" in a:
+                self.cutout = snap_cutout(a["cutout"]); applied["cutout"] = self.cutout
+            if "label_smoothing" in a:
+                self.label_smoothing = clip_ls(a["label_smoothing"]); applied["label_smoothing"] = self.label_smoothing
         if t == "set_averaging":
             applied.update(self.start_averaging(str(a.get("mode", "ema")).lower(), a.get("decay", 0.99), a.get("every")))
         fam = a.get("optimizer")

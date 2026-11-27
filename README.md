@@ -5,7 +5,18 @@ training better than tuned static optimizers at equal total compute. It sees cur
 and can switch optimizers, change LR/WD/schedule, roll back or branch, average checkpoints, stop, and run probes.
 Full details are in [REPORT.md](REPORT.md).
 
-## Key findings (5k validation split; test accuracy is measured by the external scorer). This is the v5 run, with all checkpoints regenerated.
+## Key findings (5k validation split; test accuracy is measured by the external scorer). This is the v6 run, with all checkpoints regenerated.
+- **v6 adds one agent action and one readout to v5.** The action is `set_regularization` (cutout 0–16 px, label
+  smoothing 0–0.3, free). The readout is a free per-epoch train-subset vs validation gap. Everything else is as in v5.
+- **Claude's result.** It reaches 93.43: **+0.20 pp vs frozen** [0.04, 0.35] and +0.26 vs `static_adamw` [0.00, 0.53].
+  Its non-default fraction is 0.375.
+- **Claude barely used the lever.** It applied cutout 8 in only 3/10 seeds, at 45–60%, and never changed label
+  smoothing. `claude_agent_no_ckpt` used it in 6/10 seeds.
+- **The lever itself is strong.** The scripted control "LR repair + cutout 8 from 5%" scores **+0.43 vs frozen (10/10)**
+  and +0.31 over the LR repair alone. Claude is −0.23 pp below that rule, so the remaining gap is in the decision, not
+  the tool.
+- **Refuted premise.** The train/val gap does not widen late in the run. It peaks mid-run, while train accuracy
+  saturates near 100%.
 - **v5 setup.** The budget is 30 epochs (1.35M examples/run), with 4-view TTA and 8 decisions per run (5/15/30/45/60/75/90%
   + final). `frozen_agent` and all controller arms start from a **transferred recipe**: AdamW 4e-3, tuned at 15 epochs
   and reused at 30. The `static_*` arms are tuned at 30 epochs (AdamW 8e-3 is best).
@@ -39,8 +50,8 @@ Full details are in [REPORT.md](REPORT.md).
 uv venv .venv && uv sync
 sbatch --chdir=$PWD scripts/slurm/tune.sbatch            # LR sweeps -> results/tuning/tune_*.json
 sbatch --chdir=$PWD scripts/slurm/tune_merge.sbatch      # -> results/tuning/tuned.json
-sbatch --chdir=$PWD scripts/slurm/smoke_v5.sbatch        # v5 smoke checks (seed 1000) -> results/smoke_v5
-sbatch --chdir=$PWD scripts/slurm/seeds.sbatch           # 10 arms x 10 seeds (+ frozen_ema_diag, claude_tuned_start diagnostics) -> results/ckpt, runs, agent_logs, diagnostics
+sbatch --chdir=$PWD --qos=protected scripts/slurm/smoke_v6.sbatch   # v6 smoke checks (seed 1000) -> results/smoke_v6
+sbatch --chdir=$PWD scripts/slurm/seeds.sbatch           # 10 arms x 10 seeds (+ scripted_table_lr, frozen_cutout_diag, claude_tuned_start diagnostics) -> results/ckpt, runs, agent_logs, diagnostics
 sbatch --chdir=$PWD scripts/slurm/misspec.sbatch         # D2a SGD lr 0.02 start -> results/misspec
 sbatch --chdir=$PWD scripts/slurm/misspec_adamw_default.sbatch   # D2b -> results/misspec_adamw_default
 sbatch --chdir=$PWD scripts/slurm/post.sbatch            # collect.py (manifest, analysis, figures) + verify_ckpts.py
