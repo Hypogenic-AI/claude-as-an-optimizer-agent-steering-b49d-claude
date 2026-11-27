@@ -1,0 +1,134 @@
+"""Build results/cifar10_runs.json (scorer manifest) and a validation-split analysis (results/analysis.json, figures/).
+
+Only the 5k validation split carved from the training set is used here; the CIFAR-10 test split is never read.
+"""
+import glob, json, os, sys
+import numpy as np
+from scipy import stats
+
+sys.path.insert(0, os.path.dirname(__file__))
+import harness as H
+from run_arms import CLAUDE_MODEL
+
+ARM_ORDER = ["claude_agent", "frozen_agent", "static_adamw", "static_sgd_momentum", "static_lion", "static_muon",
+             "rule_based", "random_controller", "best_val_checkpoint", "claude_agent_no_ckpt"]
+
+
+def load(dirn):
+    runs = {}
+    for f in glob.glob(f"{dirn}/*.json"):
+        r = json.load(open(f)); runs[(r["arm"], r["seed"])] = r
+    return runs
+
+
+def paired(a, b, runs, seeds):
+    d = np.array([100 * (runs[(a, s)]["val_acc"] - runs[(b, s)]["val_acc"]) for s in seeds])
+    if len(d) < 2:
+        return None
+    m, se = d.mean(), d.std(ddof=1) / np.sqrt(len(d))
+    t = stats.t.ppf(0.975, len(d) - 1)
+    p = stats.ttest_1samp(d, 0).pvalue if d.std() > 0 else 1.0
+    return dict(mean_pp=round(m, 3), ci95=[round(m - t * se, 3), round(m + t * se, 3)], p=float(p), n=len(d),
+                wins=int((d > 0).sum()), ties=int((d == 0).sum()), losses=int((d < 0).sum()))
+
+
+def action_stats(pattern):
+    rows = [json.loads(l) for f in sorted(glob.glob(pattern)) for l in open(f)]
+    if not rows:
+        return {}
+    types = {}
+    for r in rows:
+        t = r["action"].get("type"); types[t] = types.get(t, 0) + 1
+    return dict(n_decisions=len(rows), nondefault_fraction=round(float(np.mean([not r["is_default"] for r in rows])), 3),
+                action_types=types, probe_requests=sum(r["prompt"].count("=====ROUND=====") for r in rows),
+                mean_latency_s=round(float(np.mean([r["latency_s"] for r in rows])), 2),
+                mean_tokens=round(float(np.mean([r["tokens"] for r in rows]))),
+                total_probe_compute=int(sum(r["probe_compute"] for r in rows)))
+
+
+def main():
+    runs = load("results/runs")
+    seeds = sorted({s for (a, s) in runs if a == "claude_agent"})
+    manifest = dict(compute_unit="training examples processed (forward+backward), incl. probes and discarded branches",
+                    compute_budget_per_run=H.BUDGET,
+                    agent_command=f"claude -p --output-format json --model {CLAUDE_MODEL}", runs=[])
+    for arm in ARM_ORDER:
+        for s in seeds:
+            r = runs.get((arm, s))
+            if r is None:
+                continue
+            e = dict(arm=arm, seed=s, checkpoint=r["checkpoint"], compute_used=r["compute_used"])
+            if arm.startswith("claude_agent"):
+                e["decision_log"] = r["decision_log"]
+            manifest["runs"].append(e)
+    json.dump(manifest, open("results/cifar10_runs.json", "w"), indent=1)
+
+    an = dict(note="VALIDATION split (5k carved from train) only; test accuracy is measured by the external scorer.",
+              seeds=seeds, arms={}, paired_vs_claude={}, actions={})
+    for arm in ARM_ORDER:
+        v = [100 * runs[(arm, s)]["val_acc"] for s in seeds if (arm, s) in runs]
+        if v:
+            an["arms"][arm] = dict(n=len(v), mean=round(np.mean(v), 3), std=round(np.std(v, ddof=1), 3) if len(v) > 1 else 0)
+    common = lambda a: [s for s in seeds if (a, s) in runs and ("claude_agent", s) in runs]
+    for arm in ARM_ORDER[1:]:
+        if common(arm):
+            an["paired_vs_claude"][arm] = paired("claude_agent", arm, runs, common(arm))
+    an["actions"]["claude_agent"] = action_stats("results/agent_logs/claude_agent_seed*.jsonl")
+    an["actions"]["claude_agent_no_ckpt"] = action_stats("results/agent_logs/claude_agent_no_ckpt_seed*.jsonl")
+
+    # mis-specified-start experiment (D2)
+    ms = load("results/misspec")
+    if ms:
+        mseeds = sorted({s for (a, s) in ms if a == "claude_misspec"})
+        an["misspec"] = dict(arms={a: dict(mean=round(100 * np.mean([ms[(a, s)]["val_acc"] for s in mseeds if (a, s) in ms]), 3),
+                                           n=sum((a, s) in ms for s in mseeds))
+                                   for a in ["claude_misspec", "frozen_misspec", "rule_misspec"]},
+                             paired={b: paired("claude_misspec", b, ms, [s for s in mseeds if (b, s) in ms])
+                                     for b in ["frozen_misspec", "rule_misspec"]},
+                             actions=action_stats("results/misspec/claude_misspec_seed*.jsonl"),
+                             decisions=[dict(seed=json.load(open(f))["seed"], events=json.load(open(f))["events"])
+                                        for f in sorted(glob.glob("results/misspec/claude_misspec_seed*.json"))])
+        # static tuned comparator on same seeds (from main run)
+        for b in ["static_adamw", "static_muon"]:
+            ss = [s for s in mseeds if (b, s) in runs]
+            if ss:
+                d = np.array([100 * (ms[("claude_misspec", s)]["val_acc"] - runs[(b, s)]["val_acc"]) for s in ss])
+                an["misspec"]["paired"][b] = dict(mean_pp=round(d.mean(), 3), n=len(d))
+    json.dump(an, open("results/analysis.json", "w"), indent=1)
+    print(json.dumps({k: an[k] for k in an if k != "misspec"}, indent=1))
+    if "misspec" in an:
+        print(json.dumps({k: v for k, v in an["misspec"].items() if k != "decisions"}, indent=1))
+        for d in an["misspec"]["decisions"]:
+            print(d)
+
+    # figures: val-acc curves (seed 0) and paired-gain plot
+    import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
+    os.makedirs("figures", exist_ok=True)
+    fig, ax = plt.subplots(1, 2, figsize=(12, 4.2))
+    s0 = seeds[0]
+    for arm in ["claude_agent", "frozen_agent", "static_muon", "static_sgd_momentum", "static_lion", "random_controller", "rule_based"]:
+        if (arm, s0) in runs:
+            h = runs[(arm, s0)]["history"]
+            ax[0].plot([x["epoch"] for x in h], [x["val_acc"] for x in h], label=arm, lw=1.5)
+    ax[0].set_xlabel("compute (epochs of 45k examples)"); ax[0].set_ylabel("validation accuracy")
+    ax[0].set_ylim(0.6, 0.94); ax[0].set_title(f"Main-line validation curves (seed {s0})"); ax[0].legend(fontsize=7)
+    names = [a for a in ARM_ORDER[1:] if an["paired_vs_claude"].get(a)]
+    ms_ = [an["paired_vs_claude"][a]["mean_pp"] for a in names]
+    lo = [an["paired_vs_claude"][a]["mean_pp"] - an["paired_vs_claude"][a]["ci95"][0] for a in names]
+    ax[1].barh(names, ms_, xerr=lo, color="#4C78A8"); ax[1].axvline(0, color="k", lw=0.8)
+    ax[1].set_xlabel("claude_agent minus arm, val acc (pp), mean ± 95% CI"); ax[1].set_title("Paired gain of Claude agent (validation)")
+    plt.tight_layout(); plt.savefig("figures/cifar10_val_curves_and_gains.png", dpi=130)
+    if ms:
+        fig, ax = plt.subplots(figsize=(6, 4))
+        for a, c in [("claude_misspec", "C0"), ("frozen_misspec", "C1"), ("rule_misspec", "C2")]:
+            for s in mseeds:
+                if (a, s) in ms:
+                    h = ms[(a, s)]["history"]
+                    ax.plot([x["epoch"] for x in h], [x["val_acc"] for x in h], color=c, alpha=0.6, label=a if s == mseeds[0] else None)
+        ax.set_xlabel("compute (epochs)"); ax.set_ylabel("validation accuracy"); ax.set_ylim(0.6, 0.94)
+        ax.set_title("Mis-specified start (SGD lr=0.02)"); ax.legend(); plt.tight_layout()
+        plt.savefig("figures/misspec_val_curves.png", dpi=130)
+
+
+if __name__ == "__main__":
+    main()

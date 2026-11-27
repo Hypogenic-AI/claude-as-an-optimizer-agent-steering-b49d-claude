@@ -1,0 +1,7 @@
+{
+  "error": "Paper-finder service not running at localhost:8000",
+  "fallback": true,
+  "message": "Proceeding with manual search (arXiv, Semantic Scholar, Papers with Code)"
+}
+
+Results saved to: paper_search_results/LLM_agent_controlling_neural_network_training_hyperparameters_during_training_20261127_145753.jsonl

@@ -1,0 +1,7 @@
+{
+  "error": "Paper-finder service not running at localhost:8000",
+  "fallback": true,
+  "message": "Proceeding with manual search (arXiv, Semantic Scholar, Papers with Code)"
+}
+
+Results saved to: paper_search_results/population_based_training_learned_learning_rate_schedule_control_20261127_145753.jsonl

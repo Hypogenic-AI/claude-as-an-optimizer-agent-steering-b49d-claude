@@ -1,0 +1,1 @@
+{"job_id":"2342374","status":"completed","slurm_state":"COMPLETED","exit_code":"0:0","script":"scripts/slurm/tune.sbatch","description":"static optimizer LR sweep on validation split (4 families x 4 LRs, seed 1000)","submitted_at_utc":"2026-11-27T15:33:06Z","recorded_at_utc":"2026-11-27T15:35:22Z"}

@@ -1,0 +1,1 @@
+{"job_id":"2342395","status":"completed","slurm_state":"COMPLETED","exit_code":"0:0","script":"(srun inline)","description":"scorer-style reload of all 100 checkpoints, val-split sanity check (CUDA + CPU)","submitted_at_utc":"2026-11-27T15:40:00Z","recorded_at_utc":"2026-11-27T15:43:31Z"}

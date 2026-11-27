@@ -1,0 +1,1 @@
+{"job_id":"2342393","status":"failed","slurm_state":"FAILED","exit_code":"1:0","script":"(srun inline)","description":"collect.py attempt (scipy missing; analysis later run locally on job outputs)","submitted_at_utc":"2026-11-27T15:40:00Z","recorded_at_utc":"2026-11-27T15:43:31Z"}

@@ -1,0 +1,459 @@
+"""Segmented, compute-accounted CIFAR-10 training harness with controllable optimizer state.
+
+Compute unit = training examples processed with forward+backward (probes, discarded branches and
+BN recomputation forward passes are all charged). Validation evaluation is not charged (same for all arms).
+"""
+import copy, json, math, os, sys, time
+import torch
+import torch.nn.functional as F
+
+sys.path.insert(0, os.path.dirname(__file__))
+from cifar_model import build_model, preprocess, predict_logits
+
+DEV = "cuda"
+BS = 500
+N_VAL = 5000
+EPOCH = 50000 - N_VAL                # 45k training examples
+BUDGET = 15 * EPOCH                  # 675,000 examples per run
+DECISION_FRACS = [0.2, 0.4, 0.6, 0.8]
+WARMUP = 45 * BS                     # half epoch warmup (examples)
+BN_RECOMPUTE = 5000                  # examples charged for BN-stat recomputation
+FAMILIES = ["adamw", "sgd_momentum", "lion", "muon"]
+DEFAULT_WD = {"adamw": 0.05, "sgd_momentum": 5e-4, "lion": 0.5, "muon": 0.0}
+
+
+# ----------------------------------------------------------------- data
+def load_data():
+    d = torch.load("datasets/cifar10_airbench/train.pt")
+    g = torch.Generator().manual_seed(12345)  # fixed train/val split (same for all seeds/arms)
+    perm = torch.randperm(50000, generator=g)
+    tr, va = perm[N_VAL:], perm[:N_VAL]
+    imgs, labs = d["images"], d["labels"]
+    data = dict(train_x=preprocess(imgs[tr].to(DEV)), train_y=labs[tr].to(DEV),
+                val_u8=imgs[va].to(DEV), val_y=labs[va].to(DEV))
+    return data
+
+
+def augment(x, gen):
+    """random horizontal flip + random translate up to 2px (reflect pad)."""
+    n = len(x)
+    flip = (torch.rand(n, device=x.device, generator=gen) < 0.5).view(-1, 1, 1, 1)
+    x = torch.where(flip, x.flip(-1), x)
+    xp = F.pad(x, (2, 2, 2, 2), mode="reflect")
+    sx = torch.randint(0, 5, (n,), device=x.device, generator=gen)
+    sy = torch.randint(0, 5, (n,), device=x.device, generator=gen)
+    out = torch.empty_like(x)
+    for i in range(5):
+        for j in range(5):
+            m = (sy == i) & (sx == j)
+            if m.any():
+                out[m] = xp[m, :, i:i + 32, j:j + 32]
+    return out
+
+
+class Stream:
+    """Deterministic batch stream (data order + augmentation) driven by its own generator."""
+
+    def __init__(self, data, seed):
+        self.data, self.gen = data, torch.Generator(device=DEV).manual_seed(seed)
+        self.perm, self.pos = None, EPOCH
+
+    def next(self):
+        if self.pos + BS > EPOCH:
+            self.perm = torch.randperm(EPOCH, device=DEV, generator=self.gen)
+            self.pos = 0
+        idx = self.perm[self.pos:self.pos + BS]
+        self.pos += BS
+        return augment(self.data["train_x"][idx], self.gen), self.data["train_y"][idx]
+
+
+# ----------------------------------------------------------------- optimizers
+def zeropower_ns5(G, steps=5, eps=1e-7):
+    a, b, c = (3.4445, -4.7750, 2.0315)
+    X = G.bfloat16()
+    X = X / (X.norm() + eps)
+    tr = G.size(0) > G.size(1)
+    if tr:
+        X = X.T
+    for _ in range(steps):
+        A = X @ X.T
+        X = a * X + (b * A + c * A @ A) @ X
+    if tr:
+        X = X.T
+    return X.to(G.dtype)
+
+
+class Muon(torch.optim.Optimizer):
+    """Muon (Jordan et al.) for conv filters: Nesterov momentum + Newton-Schulz orthogonalisation."""
+
+    def __init__(self, params, lr=0.1, momentum=0.9, weight_decay=0.0):
+        super().__init__(params, dict(lr=lr, momentum=momentum, weight_decay=weight_decay))
+
+    @torch.no_grad()
+    def step(self):
+        for g_ in self.param_groups:
+            for p in g_["params"]:
+                if p.grad is None:
+                    continue
+                st = self.state[p]
+                if "buf" not in st:
+                    st["buf"] = torch.zeros_like(p.grad)
+                buf = st["buf"].mul_(g_["momentum"]).add_(p.grad)
+                g = p.grad.add(buf, alpha=g_["momentum"])
+                upd = zeropower_ns5(g.reshape(len(g), -1)).view(g.shape)
+                scale = max(1.0, p.size(0) / p[0].numel()) ** 0.5
+                if g_["weight_decay"]:
+                    p.mul_(1 - g_["lr"] * g_["weight_decay"])
+                p.add_(upd, alpha=-g_["lr"] * scale)
+
+
+class Lion(torch.optim.Optimizer):
+    def __init__(self, params, lr=1e-4, betas=(0.9, 0.99), weight_decay=0.0):
+        super().__init__(params, dict(lr=lr, betas=betas, weight_decay=weight_decay))
+
+    @torch.no_grad()
+    def step(self):
+        for g_ in self.param_groups:
+            b1, b2 = g_["betas"]
+            for p in g_["params"]:
+                if p.grad is None:
+                    continue
+                st = self.state[p]
+                if "m" not in st:
+                    st["m"] = torch.zeros_like(p)
+                m = st["m"]
+                p.mul_(1 - g_["lr"] * g_["weight_decay"])
+                p.add_((m * b1 + p.grad * (1 - b1)).sign_(), alpha=-g_["lr"])
+                m.mul_(b2).add_(p.grad, alpha=1 - b2)
+
+
+def make_opts(family, model, lr, wd):
+    """Return list of (optimizer, lr_multiplier). lr is the family's 'main' learning rate."""
+    params = [p for p in model.parameters() if p.requires_grad]
+    if family == "adamw":
+        return [(torch.optim.AdamW(params, lr=lr, weight_decay=wd, betas=(0.9, 0.99)), 1.0)]
+    if family == "sgd_momentum":
+        return [(torch.optim.SGD(params, lr=lr, momentum=0.9, nesterov=True, weight_decay=wd), 1.0)]
+    if family == "lion":
+        return [(Lion(params, lr=lr, weight_decay=wd), 1.0)]
+    if family == "muon":
+        filt = [p for p in params if p.ndim == 4]
+        rest = [p for p in params if p.ndim != 4]
+        return [(Muon(filt, lr=lr, momentum=0.9, weight_decay=wd), 1.0),
+                (torch.optim.AdamW(rest, lr=lr * 0.02, weight_decay=0.05, betas=(0.9, 0.99)), 0.02)]
+    raise ValueError(family)
+
+
+# ----------------------------------------------------------------- evaluation
+@torch.no_grad()
+def evaluate(model, data):
+    model.eval()
+    logits = torch.cat([predict_logits(model, x) for x in data["val_u8"].split(1000)])
+    y = data["val_y"]
+    model.train()
+    return dict(val_acc=(logits.argmax(1) == y).float().mean().item(),
+                val_loss=F.cross_entropy(logits, y).item())
+
+
+LAYERS = ["whiten", "block1.conv1", "block1.conv2", "block2.conv1", "block2.conv2",
+          "block3.conv1", "block3.conv2", "norm(biases)", "head"]
+
+
+def layer_of(name):
+    if "norm" in name:
+        return "norm(biases)"
+    for l in LAYERS:
+        if name.startswith(l):
+            return l
+    return "other"
+
+
+# ----------------------------------------------------------------- trainer
+class Trainer:
+    """Holds model + optimizer + schedule; trains in segments; supports checkpoints/rollback/average/probes."""
+
+    def __init__(self, data, seed, family, lr, wd, budget=BUDGET):
+        self.data, self.seed, self.budget = data, seed, budget
+        torch.manual_seed(seed)
+        self.model = build_model().to(DEV)
+        self.model.init_whiten(data["train_x"][:5000])
+        self.stream = Stream(data, seed)
+        self.compute = 0
+        self.family, self.wd = family, wd
+        self.opts = make_opts(family, self.model, lr, wd)
+        # schedule: lr(t) = lr0 * shape((t - t0)/(t_end - t0)); warmup handled separately
+        self.sched = dict(lr0=lr, t0=WARMUP, t_end=1.0, shape="linear")
+        self.ramp_until, self.ramp_from = WARMUP, 0  # linear ramp (warmup or after optimizer switch)
+        self.history = []          # per-epoch records
+        self.ckpts = []            # in-memory checkpoints
+        self.events = []           # applied actions
+        self._seg_reset()
+        self.stopped = False
+        self.n_probe = 0
+
+    # --- schedule
+    def lr_at(self, c):
+        s = self.sched
+        t_end = s["t_end"] * self.budget
+        if c >= t_end:
+            base = 0.0
+        else:
+            u = max(0.0, (c - s["t0"]) / max(1.0, t_end - s["t0"]))
+            f = {"linear": 1 - u, "cosine": 0.5 * (1 + math.cos(math.pi * u)), "constant": 1.0}[s["shape"]]
+            base = s["lr0"] * f
+        if c < self.ramp_until:
+            base *= (c - self.ramp_from + BS) / max(BS, self.ramp_until - self.ramp_from)
+        return base
+
+    def current_lr(self):
+        return self.lr_at(self.compute)
+
+    # --- stats
+    def _seg_reset(self):
+        self.seg = dict(loss=0.0, acc=0.0, n=0, gnorm=[], lgn={l: [] for l in LAYERS})
+        self.seg_start = {n: p.detach().clone() for n, p in self.model.named_parameters()}
+
+    def layer_stats(self):
+        out = {}
+        for n, p in self.model.named_parameters():
+            l = layer_of(n)
+            d = out.setdefault(l, dict(w2=0.0, dw2=0.0))
+            d["w2"] += p.detach().float().norm().item() ** 2
+            d["dw2"] += (p.detach() - self.seg_start[n]).float().norm().item() ** 2
+        res = {}
+        for l, d in out.items():
+            g = self.seg["lgn"].get(l) or [0.0]
+            res[l] = dict(weight_norm=round(d["w2"] ** 0.5, 3),
+                          rel_update_over_segment=round((d["dw2"] ** 0.5) / max(1e-12, d["w2"] ** 0.5), 4),
+                          mean_grad_norm=round(sum(g) / len(g), 5))
+        return res
+
+    # --- one training step on the main line
+    def step(self, model=None, opts=None, stream=None, lr=None, record=True):
+        model = model or self.model
+        opts = opts or self.opts
+        stream = stream or self.stream
+        lr = self.current_lr() if lr is None else lr
+        x, y = stream.next()
+        with torch.autocast("cuda", dtype=torch.bfloat16):
+            out = model(x)
+        loss = F.cross_entropy(out.float(), y, label_smoothing=0.2)
+        loss.backward()
+        for opt, mult in opts:
+            for g in opt.param_groups:
+                g["lr"] = lr * mult
+        if record and (self.compute // BS) % 10 == 0:
+            tot = 0.0
+            for n, p in model.named_parameters():
+                if p.grad is not None:
+                    gn = p.grad.float().norm().item()
+                    tot += gn ** 2
+                    self.seg["lgn"].setdefault(layer_of(n), []).append(gn)
+            self.seg["gnorm"].append(tot ** 0.5)
+        for opt, _ in opts:
+            opt.step()
+        model.zero_grad(set_to_none=True)
+        self.compute += BS
+        if record:
+            self.seg["loss"] += loss.item() if (self.compute // BS) % 5 == 0 else 0.0
+            if (self.compute // BS) % 5 == 0:
+                self.seg["acc"] += (out.argmax(1) == y).float().mean().item()
+                self.seg["n"] += 1
+        return loss
+
+    def epoch_log(self):
+        ev = evaluate(self.model, self.data)
+        n = max(1, self.seg["n"])
+        rec = dict(compute=self.compute, epoch=round(self.compute / EPOCH, 2), lr=round(self.current_lr(), 6),
+                   optimizer=self.family, train_loss=round(self.seg["loss"] / n, 4),
+                   train_acc=round(self.seg["acc"] / n, 4), val_loss=round(ev["val_loss"], 4),
+                   val_acc=round(ev["val_acc"], 4),
+                   grad_norm=round(sum(self.seg["gnorm"]) / max(1, len(self.seg["gnorm"])), 4))
+        self.history.append(rec)
+        self.seg["loss"], self.seg["acc"], self.seg["n"], self.seg["gnorm"] = 0.0, 0.0, 0, []
+        return rec
+
+    def train_until(self, target):
+        """Train main line until compute reaches target (or budget)."""
+        target = min(target, self.budget, self.sched["t_end"] * self.budget)
+        while self.compute + BS <= target:
+            self.step()
+            if self.compute % EPOCH == 0 or self.compute + BS > target:
+                if not self.history or self.history[-1]["compute"] != self.compute:
+                    self.epoch_log()
+
+    # --- checkpoints
+    def save_ckpt(self):
+        ev = evaluate(self.model, self.data)
+        ck = dict(id=f"ck{len(self.ckpts)}", compute=self.compute, epoch=round(self.compute / EPOCH, 2),
+                  val_acc=round(ev["val_acc"], 4), val_loss=round(ev["val_loss"], 4), optimizer=self.family,
+                  lr=round(self.current_lr(), 6),
+                  model=copy.deepcopy(self.model.state_dict()),
+                  opt=[copy.deepcopy(o.state_dict()) for o, _ in self.opts], wd=self.wd)
+        self.ckpts.append(ck)
+        return ck
+
+    def ckpt_table(self):
+        return [{k: c[k] for k in ("id", "epoch", "compute", "val_acc", "val_loss", "optimizer", "lr")}
+                for c in self.ckpts]
+
+    def get_ckpt(self, cid):
+        for c in self.ckpts:
+            if c["id"] == cid:
+                return c
+        raise KeyError(cid)
+
+    def rollback(self, cid):
+        c = self.get_ckpt(cid)
+        self.model.load_state_dict(c["model"])
+        self.family, self.wd = c["optimizer"], c["wd"]
+        self.opts = make_opts(self.family, self.model, self.sched["lr0"], self.wd)
+        for (o, _), sd in zip(self.opts, c["opt"]):
+            o.load_state_dict(sd)
+        self.seg_start = {n: p.detach().clone() for n, p in self.model.named_parameters()}
+
+    @torch.no_grad()
+    def recompute_bn(self, model):
+        """Reset BN running stats and recompute on BN_RECOMPUTE training examples (charged)."""
+        for m in model.modules():
+            if isinstance(m, torch.nn.BatchNorm2d):
+                m.reset_running_stats(); m.momentum = None
+        model.train()
+        g = torch.Generator(device=DEV).manual_seed(self.seed + 777)
+        idx = torch.randperm(EPOCH, device=DEV, generator=g)[:BN_RECOMPUTE]
+        for i in range(0, BN_RECOMPUTE, BS):
+            with torch.autocast("cuda", dtype=torch.bfloat16):
+                model(self.data["train_x"][idx[i:i + BS]])
+        for m in model.modules():
+            if isinstance(m, torch.nn.BatchNorm2d):
+                m.momentum = 0.1
+        self.compute += BN_RECOMPUTE
+
+    def averaged_model(self, ids, include_current):
+        sds = [self.get_ckpt(i)["model"] for i in ids]
+        if include_current:
+            sds.append(self.model.state_dict())
+        m = copy.deepcopy(self.model)
+        avg = {}
+        for k in sds[0]:
+            if sds[0][k].is_floating_point():
+                avg[k] = sum(sd[k].float() for sd in sds) / len(sds)
+            else:
+                avg[k] = sds[-1][k]
+        m.load_state_dict(avg)
+        self.recompute_bn(m)
+        return m
+
+    def remaining(self):
+        return self.budget - self.compute
+
+    # --- probes (discarded branches; charged)
+    def probe_lookahead(self, steps, family=None, lr=None, wd=None, from_ckpt=None):
+        steps = int(max(1, min(steps, 40)))
+        steps = min(steps, self.remaining() // BS)
+        if steps <= 0:
+            return dict(error="no budget")
+        m = copy.deepcopy(self.model)
+        src_fam, src_wd, src_opt = self.family, self.wd, [o.state_dict() for o, _ in self.opts]
+        if from_ckpt:
+            c = self.get_ckpt(from_ckpt)
+            m.load_state_dict(c["model"]); src_fam, src_wd, src_opt = c["optimizer"], c["wd"], c["opt"]
+        fam = family or src_fam
+        lr = float(lr) if lr is not None else self.current_lr()
+        wd = float(wd) if wd is not None else (src_wd if fam == src_fam else DEFAULT_WD[fam])
+        opts = make_opts(fam, m, lr, wd)
+        if fam == src_fam:
+            for (o, _), sd in zip(opts, src_opt):
+                o.load_state_dict(copy.deepcopy(sd))
+        self.n_probe += 1
+        st = Stream(self.data, self.seed * 1000 + 17 + self.n_probe)
+        before = evaluate(m, self.data)
+        losses = []
+        for i in range(steps):
+            ramp = min(1.0, (i + 1) / 5) if fam != src_fam else 1.0
+            losses.append(self.step(model=m, opts=opts, stream=st, lr=lr * ramp, record=False).item())
+        after = evaluate(m, self.data)
+        del m, opts
+        return dict(type="lookahead", optimizer=fam, lr=lr, wd=wd, steps=steps, from_ckpt=from_ckpt or "current",
+                    compute_charged=steps * BS, val_acc_before=round(before["val_acc"], 4),
+                    val_acc_after=round(after["val_acc"], 4), val_loss_after=round(after["val_loss"], 4),
+                    train_loss_first5=round(sum(losses[:5]) / len(losses[:5]), 4),
+                    train_loss_last5=round(sum(losses[-5:]) / len(losses[-5:]), 4))
+
+    def probe_average(self, ids, include_current=True):
+        if self.remaining() < BN_RECOMPUTE:
+            return dict(error="no budget")
+        m = self.averaged_model(ids, include_current)
+        ev = evaluate(m, self.data)
+        del m
+        return dict(type="average_eval", ckpts=ids, include_current=include_current,
+                    compute_charged=BN_RECOMPUTE, val_acc=round(ev["val_acc"], 4), val_loss=round(ev["val_loss"], 4))
+
+    # --- apply an action (returns normalized action dict actually applied)
+    def apply(self, a, allow_ckpt=True):
+        t = a.get("type", "continue")
+        applied = dict(type=t)
+        if t in ("rollback", "branch", "average") and not allow_ckpt:
+            return dict(type="continue", note=f"{t} not allowed")
+        if t in ("rollback", "branch"):
+            cid = a.get("checkpoint") or a.get("checkpoint_id")
+            self.rollback(cid); applied["checkpoint"] = cid
+        if t == "average":
+            ids = list(a.get("checkpoints", []))
+            inc = bool(a.get("include_current", True))
+            if self.remaining() < BN_RECOMPUTE:
+                return dict(type="continue", note="no budget for average")
+            m = self.averaged_model(ids, inc)
+            self.model.load_state_dict(m.state_dict()); del m
+            applied.update(checkpoints=ids, include_current=inc)
+        fam = a.get("optimizer")
+        if t in ("switch_optimizer", "branch") and fam in FAMILIES and (fam != self.family or t == "switch_optimizer"):
+            wd = float(a.get("wd", DEFAULT_WD[fam]))
+            lr = float(a.get("lr", self.current_lr()))
+            self.family, self.wd = fam, wd
+            self.opts = make_opts(fam, self.model, lr, wd)
+            self.sched.update(lr0=lr, t0=self.compute)
+            self.ramp_from, self.ramp_until = self.compute, self.compute + 10 * BS
+            applied.update(optimizer=fam, lr=lr, wd=wd)
+        if ("lr" in a or "lr_scale" in a) and "lr" not in applied:
+            lr = float(a["lr"]) if "lr" in a else self.current_lr() * float(a["lr_scale"])
+            self.sched.update(lr0=lr, t0=self.compute); applied["lr"] = lr
+        if "wd" in a and "optimizer" not in applied:
+            if True:
+                self.wd = float(a["wd"])
+                for o, mult in self.opts:
+                    for g in o.param_groups:
+                        if not (self.family == "muon" and mult != 1.0):
+                            g["weight_decay"] = self.wd
+                applied["wd"] = self.wd
+        if t == "set_schedule" or "schedule" in a:
+            s = a.get("schedule", a)
+            if "shape" in s and s["shape"] in ("linear", "cosine", "constant"):
+                if "lr0" not in applied and "lr" not in applied:
+                    self.sched.update(lr0=self.current_lr(), t0=self.compute)
+                self.sched["shape"] = s["shape"]; applied["shape"] = s["shape"]
+            if "end_frac" in s:
+                ef = float(s["end_frac"]); ef = min(1.0, max(ef, (self.compute + BS) / self.budget))
+                if "lr" not in applied and "shape" not in applied:
+                    self.sched.update(lr0=self.current_lr(), t0=self.compute)
+                self.sched["t_end"] = ef; applied["end_frac"] = ef
+        if t == "stop":
+            self.stopped = True
+        self.events.append(dict(compute=self.compute, **applied))
+        self.seg_start = {n: p.detach().clone() for n, p in self.model.named_parameters()}
+        return applied
+
+    def finalize(self, choice):
+        """choice: {'final': 'current'} | {'final': 'ck2'} | {'final': 'average', 'checkpoints': [...], 'include_current': bool}"""
+        f = choice.get("final", "current")
+        if f == "average":
+            ids = list(choice.get("checkpoints", []))
+            if self.remaining() >= BN_RECOMPUTE and (ids or not choice.get("include_current", True) is False):
+                m = self.averaged_model(ids, bool(choice.get("include_current", True)))
+                self.model.load_state_dict(m.state_dict())
+                return dict(final="average", checkpoints=ids)
+            return dict(final="current", note="average not possible")
+        if f != "current":
+            self.model.load_state_dict(self.get_ckpt(f)["model"])
+            return dict(final=f)
+        return dict(final="current")

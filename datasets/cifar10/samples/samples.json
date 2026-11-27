@@ -1,0 +1,14 @@
+[
+  {
+    "img": "<PIL image (32, 32)>",
+    "label": 0
+  },
+  {
+    "img": "<PIL image (32, 32)>",
+    "label": 6
+  },
+  {
+    "img": "<PIL image (32, 32)>",
+    "label": 0
+  }
+]

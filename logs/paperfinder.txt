@@ -1,0 +1,35 @@
+=== LLM agent controlling neural network training hyperparameters during training
+{
+  "error": "httpx not installed. Install with: uv add --project . httpx",
+  "fallback": true
+}
+
+Results saved to: paper_search_results/LLM_agent_controlling_neural_network_training_hyperparameters_during_training_20261127_145747.jsonl
+=== large language models for hyperparameter optimization
+{
+  "error": "httpx not installed. Install with: uv add --project . httpx",
+  "fallback": true
+}
+
+Results saved to: paper_search_results/large_language_models_for_hyperparameter_optimization_20261127_145747.jsonl
+=== population based training learned learning rate schedule control
+{
+  "error": "httpx not installed. Install with: uv add --project . httpx",
+  "fallback": true
+}
+
+Results saved to: paper_search_results/population_based_training_learned_learning_rate_schedule_control_20261127_145747.jsonl
+=== checkpoint averaging stochastic weight averaging training
+{
+  "error": "httpx not installed. Install with: uv add --project . httpx",
+  "fallback": true
+}
+
+Results saved to: paper_search_results/checkpoint_averaging_stochastic_weight_averaging_training_20261127_145747.jsonl
+=== Muon optimizer Lion optimizer benchmark comparison
+{
+  "error": "httpx not installed. Install with: uv add --project . httpx",
+  "fallback": true
+}
+
+Results saved to: paper_search_results/Muon_optimizer_Lion_optimizer_benchmark_comparison_20261127_145747.jsonl
