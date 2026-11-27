@@ -152,3 +152,77 @@ decision fractions, MAX_PROBES=3, Claude model/command, starting recipe (AdamW 4
 
 D2 untuned-start re-runs are optional and not scored. They are skipped in v3, and the D2 numbers in the report remain v2.
 v2 logs are archived to `results/v2_previous/`.
+
+## v4 (rejected AutoResearch attempt, child f99c4fc) — summary for the record
+
+v4 raised the budget to 30 epochs (1.35M examples), used 6-view TTA, re-tuned the static LRs at 30 epochs and added a
+decision-memory block to the Claude prompt. The re-tuned AdamW optimum moved to 8e-3, which became the shared start, so
+`frozen_agent` = best static arm. Claude's only remaining lever was the EMA-vs-current final pick (≈0 pp):
+`gain_vs_frozen_agent_pp` fell to +0.0017. The 6-view TTA also tripled CPU inference cost, so the scorer timed out
+before evaluating `static_muon` seeds 6–9 and all recommended arms. v4 JSON results are archived in `results/v4_previous/`.
+
+## v5 re-run plan (AutoResearch attempt from node 09db76c, 2026-11-27; pre-registered before any v5 result)
+
+**Why the start changes.** Across v1–v4, every controller arm started from the optimally tuned recipe at the run's own
+budget. On that start no evidence-checkable lever (LR, WD, optimizer switch, rollback, checkpoint or in-run averaging)
+was worth more than ≈0.05 pp, so `claude_agent − frozen_agent` measured ≈0 by construction. The realistic case where
+in-run steering can matter is a recipe carried over from a shorter budget without re-tuning. v5 measures exactly that,
+while the static arms stay fully tuned at the new budget, so `gain_vs_best_static_*` is still measured against the
+strongest tuned baseline.
+
+**v5 changes.**
+1. *Shared recipe/inference (from v4, re-checked).* `BUDGET = 30·EPOCH = 1,350,000`; budget-derived prompt strings and
+   reserves; extended tuning grids (edge-extension rule from v4); decision memory kept.
+   `predict_logits` TTA is cut to **4 equal-weight views**: identity, hflip, identity shifted (−1,−1), hflip shifted
+   (+1,+1) (1-px reflect padding; views run one at a time, so peak memory equals one view). Harness validation uses the
+   same function. The smoke job times CPU inference of 10k images with `torch.set_num_threads(5)` for v3 flip-only, v4
+   6-view and v5 4-view; the 4-view predictor must cost ≲2× flip-only, otherwise fall back to 3 views.
+2. *Manifest order.* `results/cifar10_runs.json` lists all required arms first (`claude_agent`, `frozen_agent`,
+   `static_adamw`, `static_sgd_momentum`, `static_lion`, `static_muon`; seeds 0–9 inside each arm), then the
+   recommended arms. `collect.py` asserts this.
+3. *Shared transferred start (main change).* AdamW lr **4e-3**, wd 0.05, 0.5-epoch warmup, linear decay to 0 over the
+   30-epoch budget. This is exactly the v1–v3 recipe tuned at the 15-epoch budget (`results/v3_previous/tuning/tuned.json`),
+   reused unchanged at 30 epochs. It is fixed in advance (`START_TRANSFERRED` in `src/run_arms.py`) and is not tuned on
+   test or on evaluation seeds. Users: `frozen_agent` (every decision = continue), `claude_agent`,
+   `claude_agent_no_ckpt`, `rule_based`, `random_controller`, `best_val_checkpoint`, and the `frozen_ema_diag` diagnostic.
+   `static_*` arms are tuned at 30 epochs on seed 1000 (validation only), as in v4.
+   Prompt: the baseline sentence and the report state the provenance neutrally — "the current recipe is the best LR from
+   a 15-epoch sweep, reused at this 30-epoch budget; the static table below was tuned at this 30-epoch budget". The
+   tuned-static table and "`continue` is the right call if the evidence does not favour a change" are kept. The prompt
+   does not suggest any action.
+4. *`set_lr` semantics (checked and fixed).* Before v5, `{"lr": X}` set the *current* LR to X with linear decay to 0 from
+   now (not constant, but not a rescale of the planned schedule either), and `lr_scale` multiplied the current LR and reset
+   t0 (equivalent to a rescale only after warmup with the linear shape). v5: `{"base_lr": X}` and `{"lr_scale": s}` rescale
+   the *remaining planned schedule* (lr0 ×= X/base, warmup ramp, t0, shape, t_end unchanged), so from that point on the
+   LR is exactly what the planned schedule with peak X would give. `{"lr": X}` keeps its documented "current LR := X"
+   meaning. All three forms are documented in the prompt; none sets a constant LR. The smoke job checks the rescale
+   numerically (after warmup and inside warmup).
+5. *One earlier decision point.* `DECISION_FRACS = [0.05, 0.15, 0.30, 0.45, 0.60, 0.75, 0.90]` + final = 8 logged
+   decisions per run, identical for every controller arm (frozen always continues).
+6. *Optional unscored diagnostic* `claude_tuned_start`: Claude starting at the 30-epoch tuned optimum (best family's
+   tuned LR; expected AdamW 8e-3), frozen twin = `static_<best family>`, seeds 0–9, written to `results/diagnostics/`
+   (not in the manifest).
+
+**Hypotheses and predictions (validation; scorer measures test).**
+- H5a: frozen (4e-3 for 30 epochs) sits ≈0.2 pp below the 30-epoch optimum. Claude, seeing the provenance and the
+  30-epoch tuned table, raises the LR toward ≈8e-3 at the 5% or 15% decision (as in v2 D2b, where it repaired the LR in
+  5/5 seeds), plus the averaging final → `claude − frozen` ≈ +0.1 to +0.25 pp.
+- H5b: after the LR repair Claude's trajectory is close to `static_adamw` (8e-3), so `claude − best static` ≈ −0.10 to 0
+  pp with a tighter CI (10 seeds actually scored).
+- H5c: non-default fraction ≈ 0.25–0.4 (≥ 0.2).
+- Main risk: Claude raises the LR only partway (≈6e-3) or waits until 15%; the gain vs frozen would then be smaller
+  but still positive. If Claude does not repair the LR at all, that is reported as a negative result.
+
+**Unchanged.** Model (`build_model`), 45k/5k split (seed 12345), seeds 0–9 and arm set, Claude command
+(`claude -p --output-format json --model claude-opus-5-5`), `MAX_PROBES = 3`, 40-step probe cap, v3 averaging lever with
+the free averaged-BN final, compute charging of probes/branches/BN recompute, agent-log schema and `is_default` semantics,
+static tuning protocol (seed 1000, validation only, same per-run budget). `test.pt` is never loaded.
+
+**Execution (DSI Slurm, `--constraint=a100` on every GPU job).**
+1. Archive v3 results to `results/v3_previous/` (done) and v4 JSONs to `results/v4_previous/`.
+2. `smoke_v5` (seed 1000 → `results/smoke_v5/`) in parallel with the v5 tuning sweep (4-view validation numbers differ from
+   v4, so tuning is re-run).
+3. `tune_merge`; then delete stale `results/ckpt/*.pt`, agent logs, run records and diagnostics; then the main array
+   (seeds 0–9: all scored arms + `frozen_ema_diag` + `claude_tuned_start`).
+4. `post` (collect + verify): 100/100 checkpoints reload on CUDA and CPU, `compute_budget_per_run = 1,350,000`,
+   required arms first in the manifest.

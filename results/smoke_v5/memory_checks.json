@@ -1,0 +1,133 @@
+{
+ "claude_agent": {
+  "n_rows": 8,
+  "memory_in_prompt": [
+   false,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "provenance_in_prompt": true,
+  "nondefault": [
+   true,
+   false,
+   true,
+   false,
+   false,
+   false,
+   false,
+   true
+  ],
+  "actions": [
+   {
+    "type": "set_lr",
+    "base_lr": 0.008,
+    "lr_now": 0.007728813559322034
+   },
+   {
+    "type": "continue"
+   },
+   {
+    "type": "set_averaging",
+    "mode": "ema",
+    "every": 1,
+    "decay": 0.99
+   },
+   {
+    "type": "continue"
+   },
+   {
+    "type": "continue"
+   },
+   {
+    "type": "continue"
+   },
+   {
+    "type": "continue"
+   },
+   {
+    "type": "average",
+    "final": "averaging",
+    "bn": "averaged",
+    "mode": "ema",
+    "every": 1,
+    "started_at_compute": 405000,
+    "n_snapshots": 1891,
+    "decay": 0.99,
+    "horizon_steps": 100
+   }
+  ],
+  "steps": [
+   135,
+   405,
+   810,
+   1215,
+   1620,
+   2025,
+   2430,
+   2700
+  ],
+  "tokens": [
+   25704,
+   26257,
+   27011,
+   27795,
+   28440,
+   29180,
+   29837,
+   30403
+  ],
+  "latency_s": [
+   6.45,
+   6.72,
+   7.57,
+   5.73,
+   6.4,
+   6.28,
+   6.14,
+   7.26
+  ],
+  "example_memory_block": " (decision memory; most recent last)\n(current main-line val_acc 0.9342, val_loss 0.3953)\n- decision 0 at step 135 (5% of budget): applied {\"type\": \"set_lr\", \"base_lr\": 0.008, \"lr_now\": 0.007728813559322034}\n  your reason: \"The current peak LR of 0.004 came from a 15-epoch sweep. The sweep at this 30-epoch budget found a best AdamW peak of 0.008 (val 0.934). A longer horizon usually calls for a higher peak LR, so this table is direct evidence for raising it. We are only 5% into the run and still near the peak of the...\"\n  val then: acc 0.7652 / loss 0.8334  ->  change since: acc +0.1690 / loss -0.4381\n- decision 1 at step 405 (15% of budget): applied {\"type\": \"continue\"}\n  your reason: \"We've already moved to the tuned 30-epoch AdamW recipe (peak 0.008, linear decay), and we're only 15% into the run. The drop in val accuracy from 0.840 to 0.810 looks like the normal noise of training at a high learning rate: train loss and train accuracy are still improving steadily, and gradien...\"\n  val then: acc 0.8096 / loss 0.6877  ->  change since: acc +0.1246 / loss -0.2924\n- decision 2 at step 810 (30% of budget): applied {\"type\": \"set_averaging\", \"mode\": \"ema\", \"every\": 1, \"decay\": 0.99}\n  your reason: \"We're already on the recipe tuned for this 30-epoch budget (AdamW, peak 0.008, linear decay). Validation is noisy but trending up, from 0.877 to 0.893, and train loss is falling steadily, so I see no case for a schedule or optimizer change and won't spend probes testing one. Turning on an EMA sha...\"\n  val then: acc 0.8928 / loss 0.4883  ->  change since: acc +0.0414 / loss -0.0930\n- decision 3 at step 1215 (45% of budget): applied {\"type\": \"continue\"}\n  your reason: \"We're already on the AdamW recipe tuned for this 30-epoch budget (peak 0.008, linear decay to 0). Train loss keeps falling and validation accuracy is trending up (0.893 \u2192 0.911), so nothing suggests the schedule or optimizer is wrong, and I don't think a probe is worth its compute here. The EMA s...\"\n  val then: acc 0.9106 / loss 0.4547  ->  change since: acc +0.0236 / loss -0.0594\n- decision 4 at step 1620 (60% of budget): applied {\"type\": \"continue\"}\n  your reason: \"We're on the AdamW recipe tuned for this 30-epoch budget (peak 0.008, linear decay to 0), and it's working. Train loss keeps falling and the EMA shadow model keeps improving (0.9318 now, about 1.8 points above the raw model's 0.9138). The raw model's validation swings look like ordinary noise at ...\"\n  val then: acc 0.9138 / loss 0.4253  ",
+  "compute_used": 1350000,
+  "val_acc": 0.9353999495506287,
+  "events": [
+   {
+    "compute": 67500,
+    "type": "set_lr",
+    "base_lr": 0.008,
+    "lr_now": 0.007728813559322034
+   },
+   {
+    "compute": 202500,
+    "type": "continue"
+   },
+   {
+    "compute": 405000,
+    "type": "set_averaging",
+    "mode": "ema",
+    "every": 1,
+    "decay": 0.99
+   },
+   {
+    "compute": 607500,
+    "type": "continue"
+   },
+   {
+    "compute": 810000,
+    "type": "continue"
+   },
+   {
+    "compute": 1012500,
+    "type": "continue"
+   },
+   {
+    "compute": 1215000,
+    "type": "continue"
+   }
+  ]
+ }
+}

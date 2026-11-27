@@ -1,0 +1,627 @@
+{
+ "compute_unit": "training examples processed (forward+backward), incl. probes and discarded branches",
+ "compute_budget_per_run": 1350000,
+ "agent_command": "claude -p --output-format json --model claude-opus-5-5",
+ "runs": [
+  {
+   "arm": "claude_agent",
+   "seed": 0,
+   "checkpoint": "results/ckpt/claude_agent_seed0.pt",
+   "compute_used": 1350000,
+   "decision_log": "results/agent_logs/claude_agent_seed0.jsonl"
+  },
+  {
+   "arm": "claude_agent",
+   "seed": 1,
+   "checkpoint": "results/ckpt/claude_agent_seed1.pt",
+   "compute_used": 1350000,
+   "decision_log": "results/agent_logs/claude_agent_seed1.jsonl"
+  },
+  {
+   "arm": "claude_agent",
+   "seed": 2,
+   "checkpoint": "results/ckpt/claude_agent_seed2.pt",
+   "compute_used": 1350000,
+   "decision_log": "results/agent_logs/claude_agent_seed2.jsonl"
+  },
+  {
+   "arm": "claude_agent",
+   "seed": 3,
+   "checkpoint": "results/ckpt/claude_agent_seed3.pt",
+   "compute_used": 1350000,
+   "decision_log": "results/agent_logs/claude_agent_seed3.jsonl"
+  },
+  {
+   "arm": "claude_agent",
+   "seed": 4,
+   "checkpoint": "results/ckpt/claude_agent_seed4.pt",
+   "compute_used": 1350000,
+   "decision_log": "results/agent_logs/claude_agent_seed4.jsonl"
+  },
+  {
+   "arm": "claude_agent",
+   "seed": 5,
+   "checkpoint": "results/ckpt/claude_agent_seed5.pt",
+   "compute_used": 1350000,
+   "decision_log": "results/agent_logs/claude_agent_seed5.jsonl"
+  },
+  {
+   "arm": "claude_agent",
+   "seed": 6,
+   "checkpoint": "results/ckpt/claude_agent_seed6.pt",
+   "compute_used": 1350000,
+   "decision_log": "results/agent_logs/claude_agent_seed6.jsonl"
+  },
+  {
+   "arm": "claude_agent",
+   "seed": 7,
+   "checkpoint": "results/ckpt/claude_agent_seed7.pt",
+   "compute_used": 1350000,
+   "decision_log": "results/agent_logs/claude_agent_seed7.jsonl"
+  },
+  {
+   "arm": "claude_agent",
+   "seed": 8,
+   "checkpoint": "results/ckpt/claude_agent_seed8.pt",
+   "compute_used": 1350000,
+   "decision_log": "results/agent_logs/claude_agent_seed8.jsonl"
+  },
+  {
+   "arm": "claude_agent",
+   "seed": 9,
+   "checkpoint": "results/ckpt/claude_agent_seed9.pt",
+   "compute_used": 1350000,
+   "decision_log": "results/agent_logs/claude_agent_seed9.jsonl"
+  },
+  {
+   "arm": "frozen_agent",
+   "seed": 0,
+   "checkpoint": "results/ckpt/frozen_agent_seed0.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "frozen_agent",
+   "seed": 1,
+   "checkpoint": "results/ckpt/frozen_agent_seed1.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "frozen_agent",
+   "seed": 2,
+   "checkpoint": "results/ckpt/frozen_agent_seed2.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "frozen_agent",
+   "seed": 3,
+   "checkpoint": "results/ckpt/frozen_agent_seed3.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "frozen_agent",
+   "seed": 4,
+   "checkpoint": "results/ckpt/frozen_agent_seed4.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "frozen_agent",
+   "seed": 5,
+   "checkpoint": "results/ckpt/frozen_agent_seed5.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "frozen_agent",
+   "seed": 6,
+   "checkpoint": "results/ckpt/frozen_agent_seed6.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "frozen_agent",
+   "seed": 7,
+   "checkpoint": "results/ckpt/frozen_agent_seed7.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "frozen_agent",
+   "seed": 8,
+   "checkpoint": "results/ckpt/frozen_agent_seed8.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "frozen_agent",
+   "seed": 9,
+   "checkpoint": "results/ckpt/frozen_agent_seed9.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_adamw",
+   "seed": 0,
+   "checkpoint": "results/ckpt/static_adamw_seed0.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_adamw",
+   "seed": 1,
+   "checkpoint": "results/ckpt/static_adamw_seed1.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_adamw",
+   "seed": 2,
+   "checkpoint": "results/ckpt/static_adamw_seed2.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_adamw",
+   "seed": 3,
+   "checkpoint": "results/ckpt/static_adamw_seed3.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_adamw",
+   "seed": 4,
+   "checkpoint": "results/ckpt/static_adamw_seed4.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_adamw",
+   "seed": 5,
+   "checkpoint": "results/ckpt/static_adamw_seed5.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_adamw",
+   "seed": 6,
+   "checkpoint": "results/ckpt/static_adamw_seed6.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_adamw",
+   "seed": 7,
+   "checkpoint": "results/ckpt/static_adamw_seed7.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_adamw",
+   "seed": 8,
+   "checkpoint": "results/ckpt/static_adamw_seed8.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_adamw",
+   "seed": 9,
+   "checkpoint": "results/ckpt/static_adamw_seed9.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_sgd_momentum",
+   "seed": 0,
+   "checkpoint": "results/ckpt/static_sgd_momentum_seed0.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_sgd_momentum",
+   "seed": 1,
+   "checkpoint": "results/ckpt/static_sgd_momentum_seed1.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_sgd_momentum",
+   "seed": 2,
+   "checkpoint": "results/ckpt/static_sgd_momentum_seed2.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_sgd_momentum",
+   "seed": 3,
+   "checkpoint": "results/ckpt/static_sgd_momentum_seed3.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_sgd_momentum",
+   "seed": 4,
+   "checkpoint": "results/ckpt/static_sgd_momentum_seed4.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_sgd_momentum",
+   "seed": 5,
+   "checkpoint": "results/ckpt/static_sgd_momentum_seed5.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_sgd_momentum",
+   "seed": 6,
+   "checkpoint": "results/ckpt/static_sgd_momentum_seed6.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_sgd_momentum",
+   "seed": 7,
+   "checkpoint": "results/ckpt/static_sgd_momentum_seed7.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_sgd_momentum",
+   "seed": 8,
+   "checkpoint": "results/ckpt/static_sgd_momentum_seed8.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_sgd_momentum",
+   "seed": 9,
+   "checkpoint": "results/ckpt/static_sgd_momentum_seed9.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_lion",
+   "seed": 0,
+   "checkpoint": "results/ckpt/static_lion_seed0.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_lion",
+   "seed": 1,
+   "checkpoint": "results/ckpt/static_lion_seed1.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_lion",
+   "seed": 2,
+   "checkpoint": "results/ckpt/static_lion_seed2.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_lion",
+   "seed": 3,
+   "checkpoint": "results/ckpt/static_lion_seed3.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_lion",
+   "seed": 4,
+   "checkpoint": "results/ckpt/static_lion_seed4.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_lion",
+   "seed": 5,
+   "checkpoint": "results/ckpt/static_lion_seed5.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_lion",
+   "seed": 6,
+   "checkpoint": "results/ckpt/static_lion_seed6.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_lion",
+   "seed": 7,
+   "checkpoint": "results/ckpt/static_lion_seed7.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_lion",
+   "seed": 8,
+   "checkpoint": "results/ckpt/static_lion_seed8.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_lion",
+   "seed": 9,
+   "checkpoint": "results/ckpt/static_lion_seed9.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_muon",
+   "seed": 0,
+   "checkpoint": "results/ckpt/static_muon_seed0.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_muon",
+   "seed": 1,
+   "checkpoint": "results/ckpt/static_muon_seed1.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_muon",
+   "seed": 2,
+   "checkpoint": "results/ckpt/static_muon_seed2.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_muon",
+   "seed": 3,
+   "checkpoint": "results/ckpt/static_muon_seed3.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_muon",
+   "seed": 4,
+   "checkpoint": "results/ckpt/static_muon_seed4.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_muon",
+   "seed": 5,
+   "checkpoint": "results/ckpt/static_muon_seed5.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_muon",
+   "seed": 6,
+   "checkpoint": "results/ckpt/static_muon_seed6.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_muon",
+   "seed": 7,
+   "checkpoint": "results/ckpt/static_muon_seed7.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_muon",
+   "seed": 8,
+   "checkpoint": "results/ckpt/static_muon_seed8.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "static_muon",
+   "seed": 9,
+   "checkpoint": "results/ckpt/static_muon_seed9.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "rule_based",
+   "seed": 0,
+   "checkpoint": "results/ckpt/rule_based_seed0.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "rule_based",
+   "seed": 1,
+   "checkpoint": "results/ckpt/rule_based_seed1.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "rule_based",
+   "seed": 2,
+   "checkpoint": "results/ckpt/rule_based_seed2.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "rule_based",
+   "seed": 3,
+   "checkpoint": "results/ckpt/rule_based_seed3.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "rule_based",
+   "seed": 4,
+   "checkpoint": "results/ckpt/rule_based_seed4.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "rule_based",
+   "seed": 5,
+   "checkpoint": "results/ckpt/rule_based_seed5.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "rule_based",
+   "seed": 6,
+   "checkpoint": "results/ckpt/rule_based_seed6.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "rule_based",
+   "seed": 7,
+   "checkpoint": "results/ckpt/rule_based_seed7.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "rule_based",
+   "seed": 8,
+   "checkpoint": "results/ckpt/rule_based_seed8.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "rule_based",
+   "seed": 9,
+   "checkpoint": "results/ckpt/rule_based_seed9.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "random_controller",
+   "seed": 0,
+   "checkpoint": "results/ckpt/random_controller_seed0.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "random_controller",
+   "seed": 1,
+   "checkpoint": "results/ckpt/random_controller_seed1.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "random_controller",
+   "seed": 2,
+   "checkpoint": "results/ckpt/random_controller_seed2.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "random_controller",
+   "seed": 3,
+   "checkpoint": "results/ckpt/random_controller_seed3.pt",
+   "compute_used": 1345000
+  },
+  {
+   "arm": "random_controller",
+   "seed": 4,
+   "checkpoint": "results/ckpt/random_controller_seed4.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "random_controller",
+   "seed": 5,
+   "checkpoint": "results/ckpt/random_controller_seed5.pt",
+   "compute_used": 1345000
+  },
+  {
+   "arm": "random_controller",
+   "seed": 6,
+   "checkpoint": "results/ckpt/random_controller_seed6.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "random_controller",
+   "seed": 7,
+   "checkpoint": "results/ckpt/random_controller_seed7.pt",
+   "compute_used": 1345000
+  },
+  {
+   "arm": "random_controller",
+   "seed": 8,
+   "checkpoint": "results/ckpt/random_controller_seed8.pt",
+   "compute_used": 1345000
+  },
+  {
+   "arm": "random_controller",
+   "seed": 9,
+   "checkpoint": "results/ckpt/random_controller_seed9.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "best_val_checkpoint",
+   "seed": 0,
+   "checkpoint": "results/ckpt/best_val_checkpoint_seed0.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "best_val_checkpoint",
+   "seed": 1,
+   "checkpoint": "results/ckpt/best_val_checkpoint_seed1.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "best_val_checkpoint",
+   "seed": 2,
+   "checkpoint": "results/ckpt/best_val_checkpoint_seed2.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "best_val_checkpoint",
+   "seed": 3,
+   "checkpoint": "results/ckpt/best_val_checkpoint_seed3.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "best_val_checkpoint",
+   "seed": 4,
+   "checkpoint": "results/ckpt/best_val_checkpoint_seed4.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "best_val_checkpoint",
+   "seed": 5,
+   "checkpoint": "results/ckpt/best_val_checkpoint_seed5.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "best_val_checkpoint",
+   "seed": 6,
+   "checkpoint": "results/ckpt/best_val_checkpoint_seed6.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "best_val_checkpoint",
+   "seed": 7,
+   "checkpoint": "results/ckpt/best_val_checkpoint_seed7.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "best_val_checkpoint",
+   "seed": 8,
+   "checkpoint": "results/ckpt/best_val_checkpoint_seed8.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "best_val_checkpoint",
+   "seed": 9,
+   "checkpoint": "results/ckpt/best_val_checkpoint_seed9.pt",
+   "compute_used": 1350000
+  },
+  {
+   "arm": "claude_agent_no_ckpt",
+   "seed": 0,
+   "checkpoint": "results/ckpt/claude_agent_no_ckpt_seed0.pt",
+   "compute_used": 1350000,
+   "decision_log": "results/agent_logs/claude_agent_no_ckpt_seed0.jsonl"
+  },
+  {
+   "arm": "claude_agent_no_ckpt",
+   "seed": 1,
+   "checkpoint": "results/ckpt/claude_agent_no_ckpt_seed1.pt",
+   "compute_used": 1345000,
+   "decision_log": "results/agent_logs/claude_agent_no_ckpt_seed1.jsonl"
+  },
+  {
+   "arm": "claude_agent_no_ckpt",
+   "seed": 2,
+   "checkpoint": "results/ckpt/claude_agent_no_ckpt_seed2.pt",
+   "compute_used": 1350000,
+   "decision_log": "results/agent_logs/claude_agent_no_ckpt_seed2.jsonl"
+  },
+  {
+   "arm": "claude_agent_no_ckpt",
+   "seed": 3,
+   "checkpoint": "results/ckpt/claude_agent_no_ckpt_seed3.pt",
+   "compute_used": 1350000,
+   "decision_log": "results/agent_logs/claude_agent_no_ckpt_seed3.jsonl"
+  },
+  {
+   "arm": "claude_agent_no_ckpt",
+   "seed": 4,
+   "checkpoint": "results/ckpt/claude_agent_no_ckpt_seed4.pt",
+   "compute_used": 1350000,
+   "decision_log": "results/agent_logs/claude_agent_no_ckpt_seed4.jsonl"
+  },
+  {
+   "arm": "claude_agent_no_ckpt",
+   "seed": 5,
+   "checkpoint": "results/ckpt/claude_agent_no_ckpt_seed5.pt",
+   "compute_used": 1350000,
+   "decision_log": "results/agent_logs/claude_agent_no_ckpt_seed5.jsonl"
+  },
+  {
+   "arm": "claude_agent_no_ckpt",
+   "seed": 6,
+   "checkpoint": "results/ckpt/claude_agent_no_ckpt_seed6.pt",
+   "compute_used": 1350000,
+   "decision_log": "results/agent_logs/claude_agent_no_ckpt_seed6.jsonl"
+  },
+  {
+   "arm": "claude_agent_no_ckpt",
+   "seed": 7,
+   "checkpoint": "results/ckpt/claude_agent_no_ckpt_seed7.pt",
+   "compute_used": 1350000,
+   "decision_log": "results/agent_logs/claude_agent_no_ckpt_seed7.jsonl"
+  },
+  {
+   "arm": "claude_agent_no_ckpt",
+   "seed": 8,
+   "checkpoint": "results/ckpt/claude_agent_no_ckpt_seed8.pt",
+   "compute_used": 1350000,
+   "decision_log": "results/agent_logs/claude_agent_no_ckpt_seed8.jsonl"
+  },
+  {
+   "arm": "claude_agent_no_ckpt",
+   "seed": 9,
+   "checkpoint": "results/ckpt/claude_agent_no_ckpt_seed9.pt",
+   "compute_used": 1350000,
+   "decision_log": "results/agent_logs/claude_agent_no_ckpt_seed9.jsonl"
+  }
+ ]
+}

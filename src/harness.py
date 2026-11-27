@@ -14,8 +14,8 @@ DEV = "cuda"
 BS = 500
 N_VAL = 5000
 EPOCH = 50000 - N_VAL                # 45k training examples
-BUDGET = 15 * EPOCH                  # 675,000 examples per run
-DECISION_FRACS = [0.15, 0.3, 0.45, 0.6, 0.75, 0.9]   # v2: 6 mid-run decision points (v1 used 4)
+BUDGET = 30 * EPOCH                  # v4: 1,350,000 examples per run (v1-v3: 15 epochs = 675,000)
+DECISION_FRACS = [0.05, 0.15, 0.3, 0.45, 0.6, 0.75, 0.9]   # v5: 7 mid-run decision points + final (v2-v4: 6, v1: 4)
 WARMUP = 45 * BS                     # half epoch warmup (examples)
 BN_RECOMPUTE = 5000                  # examples charged for BN-stat recomputation
 AVG_DECAY_RANGE = (0.9, 0.999)       # v3: allowed EMA decay range for the in-run running average
@@ -148,6 +148,7 @@ def make_opts(family, model, lr, wd):
 # ----------------------------------------------------------------- evaluation
 @torch.no_grad()
 def evaluate(model, data):
+    """Validation eval through the SAME predictor the scorer uses (v4: 6-view TTA in cifar_model.predict_logits)."""
     model.eval()
     logits = torch.cat([predict_logits(model, x) for x in data["val_u8"].split(1000)])
     y = data["val_y"]
@@ -184,6 +185,8 @@ class Trainer:
         self.opts = make_opts(family, self.model, lr, wd)
         # schedule: lr(t) = lr0 * shape((t - t0)/(t_end - t0)); warmup handled separately
         self.sched = dict(lr0=lr, t0=WARMUP, t_end=1.0, shape="linear")
+        # v5: peak ("base") LR that the current planned schedule corresponds to (= start lr until an LR action)
+        self.base_lr = lr
         self.ramp_until, self.ramp_from = WARMUP, 0  # linear ramp (warmup or after optimizer switch)
         self.history = []          # per-epoch records
         self.ckpts = []            # in-memory checkpoints
@@ -297,6 +300,11 @@ class Trainer:
 
     def current_lr(self):
         return self.lr_at(self.compute)
+
+    def _equiv_peak(self, lr_now):
+        """Peak lr of the ORIGINAL full-budget warmup+linear-decay schedule that passes through lr_now at this point."""
+        u = (self.compute - WARMUP) / max(1.0, self.budget - WARMUP)
+        return lr_now / max(1e-3, 1.0 - max(0.0, min(u, 1.0)))
 
     # --- stats
     def _seg_reset(self):
@@ -523,9 +531,19 @@ class Trainer:
             self.sched.update(lr0=lr, t0=self.compute)
             self.ramp_from, self.ramp_until = self.compute, self.compute + 10 * BS
             applied.update(optimizer=fam, lr=lr, wd=wd)
-        if ("lr" in a or "lr_scale" in a) and "lr" not in applied:
-            lr = float(a["lr"]) if "lr" in a else self.current_lr() * float(a["lr_scale"])
+        if "optimizer" in applied:
+            self.base_lr = self._equiv_peak(applied["lr"])
+        if ("base_lr" in a or "lr_scale" in a) and "lr" not in a and "lr" not in applied:
+            # v5: RESCALE the remaining planned schedule (warmup ramp, shape, t0, t_end unchanged), i.e. from now on the
+            # LR is exactly what the planned schedule would give with peak lr base_lr (or base*lr_scale). Never constant.
+            f = float(a["base_lr"]) / self.base_lr if "base_lr" in a else float(a["lr_scale"])
+            self.sched["lr0"] *= f; self.base_lr *= f
+            applied.update(base_lr=self.base_lr, lr_now=self.current_lr())
+        elif "lr" in a and "lr" not in applied:
+            # current LR := lr now, then the schedule shape continues from here to t_end (linear: decays to 0 at t_end)
+            lr = float(a["lr"])
             self.sched.update(lr0=lr, t0=self.compute); applied["lr"] = lr
+            self.base_lr = self._equiv_peak(lr)
         if "wd" in a and "optimizer" not in applied:
             if True:
                 self.wd = float(a["wd"])

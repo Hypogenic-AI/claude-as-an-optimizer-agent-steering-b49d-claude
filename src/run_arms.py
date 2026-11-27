@@ -18,6 +18,7 @@ GRID = {"adamw": [1e-3, 2e-3, 4e-3, 8e-3], "sgd_momentum": [0.05, 0.1, 0.2, 0.4]
 MAX_PROBES = 3           # probes per decision point
 OUT = os.environ.get("RESULTS_DIR", "results")   # scored outputs; override only for smoke tests
 LOG = lambda *a: print(*a, flush=True)
+TUNED = os.environ.get("TUNED_PATH", "results/tuning/tuned.json")   # override only for the smoke test
 
 
 def run_static(data, seed, fam, lr, wd=None):
@@ -42,6 +43,8 @@ def run_controlled(data, seed, start, policy, allow_ckpt=True, log_path=None):
         c0 = tr.compute
         action, rec = policy(tr, k, False, allow_ckpt)
         applied = tr.apply(action, allow_ckpt=allow_ckpt)
+        if hasattr(policy, "observe"):          # v4: decision memory (Claude arms) records the applied action
+            policy.observe(k, applied)
         if rec is not None:
             rec.update(decision_index=k, step=c0 // H.BS, action=applied,
                        is_default=(applied.get("type") == "continue" and len(applied) == 1),
@@ -148,7 +151,7 @@ Training is paused at a decision point. Decide what to do for the next segment.
 
 Compute accounting: every training example processed with forward+backward counts (main line, probes, discarded branches,
 and BN-statistics recomputation = 5000 examples). Total budget per run is fixed; when it runs out training ends.
-The baseline you must beat is the CURRENT planned recipe left unchanged (it is already a tuned static recipe) and the other
+The baseline you must beat is the CURRENT planned recipe left unchanged (__PROVENANCE__) and the
 tuned static optimizers. A 'continue' at every decision reproduces that baseline exactly, so by construction it cannot beat it:
 any gain has to come from an intervention that the evidence supports. Act like an experienced practitioner. Form a concrete
 hypothesis about what could improve the FINAL model, for example:
@@ -163,14 +166,18 @@ If the evidence does not favour a change, 'continue' is the right call. Probes c
 information is worth it.
 
 LR schedule semantics: lr(t) = lr0 * shape((t - t0)/(t_end - t0)) for compute t, shape in {linear (decays to 0 at t_end), cosine, constant}.
-Setting a new lr resets lr0 to that value and t0 to now (still decaying to 0 at t_end). end_frac sets t_end as a fraction of the total
+set_lr has three forms, none of which makes the LR constant:
+  "base_lr": X  -> rescales the whole remaining planned schedule so that from now on the LR is exactly what the planned
+                   schedule (0.5-epoch warmup, linear decay to 0 at t_end) would give with peak LR X (i.e. lr0 *= X/base).
+  "lr_scale": s -> same rescaling with factor s (base_lr *= s).
+  "lr": X       -> sets the CURRENT lr to X, i.e. lr0 = X and t0 = now (still decaying to 0 at t_end along the shape). end_frac sets t_end as a fraction of the total
 budget; training stops when t_end is reached (unused budget is simply unused).
 Optimizer switch creates a fresh optimizer state (momentum reset) with a 10-step warmup ramp to the given lr.
 Rollback restores weights and optimizer state of a checkpoint, but spent compute is NOT refunded (the schedule clock keeps running).
 
 Available actions (choose exactly one 'type'; you may include extra fields):
   {"type":"continue"}
-  {"type":"set_lr","lr":<float>}            or {"type":"set_lr","lr_scale":<float>}
+  {"type":"set_lr","base_lr":<float>}  or {"type":"set_lr","lr_scale":<float>}  or {"type":"set_lr","lr":<float>}
   {"type":"set_wd","wd":<float>}
   {"type":"set_schedule","shape":"linear|cosine|constant","end_frac":<float 0-1>,"lr":<optional float>}
   {"type":"switch_optimizer","optimizer":"adamw|sgd_momentum|lion|muon","lr":<float>,"wd":<optional float>}
@@ -183,7 +190,7 @@ Available actions (choose exactly one 'type'; you may include extra fields):
 In-run running average (set_averaging): keeps a SHADOW average of the main-line weights; the main-line weights, optimizer,
 data order and schedule are NOT changed by it (unless you also pass end_frac, which acts exactly like set_schedule end_frac).
   - mode "ema": avg = decay*avg + (1-decay)*w after every `every` steps (default every=1, decay default 0.99); the averaging
-    horizon is about every/(1-decay) steps. For scale: the whole run is 1350 steps of batch 500.
+    horizon is about every/(1-decay) steps. For scale: the whole run is __STEPS__ steps of batch 500.
   - mode "swa": uniform running mean of the weights taken every `every` steps (default 5) from now until the end.
   - "off" discards the average. Starting (again) initialises the average from the current weights.
   - rollback / branch / average restart the running average from the new weights (same settings).
@@ -193,11 +200,35 @@ data order and schedule are NOT changed by it (unless you also pass end_frac, wh
          averaging is on, every report shows the validation accuracy/loss of exactly this model (free).
       {"final":"averaging","bn":"recompute"} -> averaged weights with BN statistics recomputed on 5000 training examples
          (charged 5000, like checkpoint averaging). Needs >= 5000 budget left at the end; the planned recipe uses the full
-         budget, so this requires end_frac <= (675000-5000)/675000 = 0.99259 (10 fewer main-line steps), set at some decision
+         budget, so this requires end_frac <= (__B__-__BN__)/__B__ = __EF__ (__BNSTEPS__ fewer main-line steps), set at some decision
          point; every probe charged later also shortens the main line by its cost.
   - Probe averaging_eval (cost 5000) reports the BN-recomputed variant's validation accuracy next to the averaged-BN variant
     and the current model. At the FINAL decision it is cached: finalising with bn="recompute" afterwards is not charged again.
+All validation numbers you see are computed with the same predictor used for final scoring (4-view test-time augmentation:
+identity, horizontal flip, and a 1-pixel-shifted copy of each).
 """
+# v4: budget-derived numbers (no hard-coded budget in the prompt)
+SYSTEM_T = (SYSTEM.replace("__STEPS__", str(H.BUDGET // H.BS)).replace("__BN__", str(H.BN_RECOMPUTE))
+          .replace("__BNSTEPS__", str(H.BN_RECOMPUTE // H.BS)).replace("__EF__", f"{(H.BUDGET - H.BN_RECOMPUTE) / H.BUDGET:.5f}")
+          .replace("__B__", str(H.BUDGET)))
+EPOCHS = H.BUDGET // H.EPOCH
+
+# v5 (pre-registered in planning.md): the shared start of every controller arm (claude_agent, claude_agent_no_ckpt,
+# frozen_agent, rule_based, random_controller, best_val_checkpoint, frozen_ema_diag) is the recipe tuned at the
+# 15-epoch budget in v1-v3 (results/v3_previous/tuning/tuned.json: best family adamw, lr 4e-3), reused UNCHANGED at the
+# 30-epoch budget ("recipe transferred from a shorter budget"). It is fixed in advance; it is not tuned on any eval seed.
+START_TRANSFERRED = dict(family="adamw", lr=4e-3, wd=H.DEFAULT_WD["adamw"])
+PROV_TRANSFERRED = (f"the current recipe is the best LR from a 15-epoch sweep, reused at this {EPOCHS}-epoch budget; "
+                    f"the static table below was tuned at this {EPOCHS}-epoch budget")
+PROV_TUNED = (f"the current recipe is the best tuned static recipe from the table below, which was tuned at this "
+              f"{EPOCHS}-epoch budget")
+
+
+def system_prompt(prov):
+    return SYSTEM_T.replace("__PROVENANCE__", prov)
+
+
+SYSTEM = system_prompt(PROV_TRANSFERRED)
 
 PROBE_HELP = """Before deciding you MAY request up to {n} cheap probes (each is charged to the budget, results are discarded):
   {{"type":"lookahead","steps":<=40,"optimizer":"<family, optional>","lr":<float, optional>,"wd":<optional>,"from_ckpt":"<ckN optional>"}}
@@ -222,11 +253,13 @@ if you then choose {"final":"averaging","bn":"recompute"} the BN recompute is re
 ANSWER = """Reply with a brief rationale (2-6 sentences) followed by ONE JSON object in a ```json fenced block."""
 
 
-def report(tr, tuned, allow_ckpt, final):
+def report(tr, tuned, allow_ckpt, final, prov=PROV_TRANSFERRED):
     r = [f"## Run state  (decision point; compute used {tr.compute:,} / budget {tr.budget:,} = {tr.compute / tr.budget:.0%}, remaining {tr.remaining():,})",
          f"Batch size 500; 1 epoch = {H.EPOCH:,} examples. Model: airbench-style ResNet-less CNN (~2M params, BatchNorm, label smoothing 0.2, flip+translate aug).",
-         f"Current optimizer: {tr.family}  current lr: {tr.current_lr():.6g}  wd: {tr.wd:g}  schedule: {json.dumps(tr.sched)}",
-         "Tuned static recipes (peak lr found by validation sweep, linear warmup 0.5 epoch then linear decay to 0 at budget end, default wd):",
+         f"Current optimizer: {tr.family}  current lr: {tr.current_lr():.6g}  base (peak) lr of the current plan: {tr.base_lr:.6g}  wd: {tr.wd:g}  schedule: {json.dumps(tr.sched)}",
+         f"Provenance: {prov}.",
+         f"Tuned static recipes (tuned at this {EPOCHS}-epoch budget; peak lr found by validation sweep on tuning seed 1000, "
+         "linear warmup 0.5 epoch then linear decay to 0 at budget end, default wd):",
          "  " + ", ".join(f"{f}: lr={v['lr']:g} wd={H.DEFAULT_WD[f]:g} (sweep val_acc {v['val_acc']:.4f})" for f, v in tuned.items()),
          "", "## Per-epoch curve (main line)",
          "compute | epoch | optimizer | lr | train_loss | train_acc | val_loss | val_acc | mean_grad_norm"]
@@ -293,18 +326,64 @@ def parse_json(text):
     return None
 
 
-def make_claude_policy(tuned, run_name):
+REASON_CHARS = 300
+
+
+def reason_snippet(text, n=REASON_CHARS):
+    """Claude's own rationale: the text before the (last) JSON block, whitespace-collapsed, <= n chars."""
+    t = text.split("=====ROUND=====")[-1]
+    t = re.split(r"```json", t)[0] if "```json" in t else re.sub(r"\{.*\}", "", t, flags=re.S)
+    t = " ".join(t.split())
+    return t if len(t) <= n else t[:n - 3] + "..."
+
+
+def probe_summary(p):
+    keep = ("type", "optimizer", "lr", "steps", "from_ckpt", "ckpts", "val_acc_before", "val_acc_after", "val_loss_after",
+            "val_acc", "val_loss", "averaging_bn_recomputed_val_acc", "averaging_bn_averaged_val_acc", "current_val_acc",
+            "compute_charged", "error")
+    return {k: p[k] for k in keep if k in p}
+
+
+def memory_block(mem, tr):
+    """v4 decision memory: compact record of this run's earlier decisions and what happened since."""
+    if not mem:
+        return ""
+    cur = H.evaluate(tr.model, tr.data)
+    r = ["## Your previous decisions in this run (decision memory; most recent last)",
+         f"(current main-line val_acc {cur['val_acc']:.4f}, val_loss {cur['val_loss']:.4f})"]
+    for m in mem:
+        r.append(f"- decision {m['k']} at step {m['step']} ({m['frac']:.0%} of budget): applied {json.dumps(m.get('applied', m['requested']))}")
+        r.append(f"  your reason: \"{m['reason']}\"")
+        if m["probes"]:
+            r.append("  probes: " + "; ".join(json.dumps(probe_summary(p)) for p in m["probes"]))
+        r.append(f"  val then: acc {m['val_acc']:.4f} / loss {m['val_loss']:.4f}  ->  change since: "
+                 f"acc {cur['val_acc'] - m['val_acc']:+.4f} / loss {cur['val_loss'] - m['val_loss']:+.4f}")
+    return "\n".join(r) + "\n\n"
+
+
+def make_claude_policy(tuned, run_name, memory=True, prov=PROV_TRANSFERRED):
+    mem = []
+    SYS = system_prompt(prov)
+    report_ = lambda tr, tuned, allow_ckpt, final: report(tr, tuned, allow_ckpt, final, prov)
+
+    def observe(k, applied):
+        for m in mem:
+            if m["k"] == k:
+                m["applied"] = applied
+
     def pol(tr, k, final, allow_ckpt):
-        rep = report(tr, tuned, allow_ckpt, final)
+        rep = memory_block(mem, tr) + report_(tr, tuned, allow_ckpt, final) if memory else report_(tr, tuned, allow_ckpt, final)
+        c_dec = tr.compute
+        ev_dec = dict(val_acc=tr.ckpts[-1]["val_acc"], val_loss=tr.ckpts[-1]["val_loss"])
         if final:
             if not allow_ckpt and tr.avg is None:
                 return {"final": "current"}, None   # no checkpoint access and no running average: nothing to decide
             fh = FINAL_HELP if allow_ckpt else FINAL_HELP_NO_CKPT
             if tr.avg is not None:
                 fh += "\n" + FINAL_PROBE_HELP
-            prompts = [SYSTEM + "\n" + rep + "\n\n" + fh + "\n" + ANSWER]
+            prompts = [SYS + "\n" + rep + "\n\n" + fh + "\n" + ANSWER]
         else:
-            prompts = [SYSTEM + "\n" + rep + "\n\n" + PROBE_HELP.format(n=MAX_PROBES) + "\n" + ANSWER]
+            prompts = [SYS + "\n" + rep + "\n\n" + PROBE_HELP.format(n=MAX_PROBES) + "\n" + ANSWER]
         resp, lat, tok = call_claude(prompts[0])
         lats, toks, resps = [lat], [tok], [resp]
         dec = parse_json(resp) or {}
@@ -329,7 +408,7 @@ def make_claude_policy(tuned, run_name):
                     res = dict(error=str(e))
                 probe_c += tr.compute - c0
                 results.append(res)
-            p2 = (SYSTEM + "\n" + report(tr, tuned, allow_ckpt, final) + "\n\n## Your earlier reply\n" + resp +
+            p2 = (SYS + "\n" + (memory_block(mem, tr) if memory else "") + report_(tr, tuned, allow_ckpt, final) + "\n\n## Your earlier reply\n" + resp +
                   "\n\n## Probe results (compute already charged)\n" + "\n".join(json.dumps(r) for r in results) +
                   "\n\nNo more probes are available at this decision point. Now give your decision.\n" +
                   ((FINAL_HELP if allow_ckpt else FINAL_HELP_NO_CKPT) + "\n" if final else "") + ANSWER)
@@ -342,15 +421,21 @@ def make_claude_policy(tuned, run_name):
         else:
             action = dec if "type" in dec else {"type": "continue"}
         LOG(f"[{run_name}] decision {k} compute={tr.compute} -> {json.dumps(action)[:200]} ({sum(lats):.1f}s)")
+        if memory and not final:
+            mem.append(dict(k=k, step=c_dec // H.BS, frac=c_dec / H.BUDGET, requested=action, reason=reason_snippet(resps[-1]),
+                            probes=results, **ev_dec))
         rec = dict(prompt="\n\n=====ROUND=====\n\n".join(prompts), response="\n\n=====ROUND=====\n\n".join(resps),
                    latency_s=round(sum(lats), 2), tokens=sum(toks), probe_compute=probe_c, probes=results)
         return action, rec
+    pol.observe = observe
+    pol.memory = mem
     return pol
 
 
 # ---------------------------------------------------------------- main
-def save(tr, arm, seed, extra=None):
-    path = f"{OUT}/ckpt/{arm}_seed{seed}.pt"
+def save(tr, arm, seed, extra=None, out=None):
+    OUT_ = out or OUT
+    path = f"{OUT_}/ckpt/{arm}_seed{seed}.pt"
     os.makedirs(os.path.dirname(path), exist_ok=True)
     sd = {k: v.detach().float().cpu() if v.is_floating_point() else v.cpu() for k, v in tr.model.state_dict().items()}
     torch.save(sd, path)
@@ -359,8 +444,8 @@ def save(tr, arm, seed, extra=None):
                history=tr.history, events=tr.events, created=time.time())
     if extra:
         rec.update(extra)
-    os.makedirs(f"{OUT}/runs", exist_ok=True)
-    json.dump(rec, open(f"{OUT}/runs/{arm}_seed{seed}.json", "w"), indent=1)
+    os.makedirs(f"{OUT_}/runs", exist_ok=True)
+    json.dump(rec, open(f"{OUT_}/runs/{arm}_seed{seed}.json", "w"), indent=1)
     LOG(f"{arm} seed{seed}: compute {tr.compute} val_acc {ev['val_acc']:.4f}")
     assert tr.compute <= H.BUDGET
 
@@ -372,12 +457,20 @@ def main():
         fam = sys.argv[2] if len(sys.argv) > 2 else None
         res = {}
         for f in ([fam] if fam else H.FAMILIES):
-            for lr in GRID[f]:
+            def one(lr, extended=False):
                 t0 = time.time()
                 tr = run_static(data, 1000, f, lr)
                 ev = H.evaluate(tr.model, data)
-                res.setdefault(f, []).append(dict(lr=lr, val_acc=ev["val_acc"], secs=time.time() - t0))
-                LOG(f, lr, ev, f"{time.time() - t0:.1f}s")
+                res.setdefault(f, []).append(dict(lr=lr, val_acc=ev["val_acc"], secs=time.time() - t0, extended=extended))
+                LOG(f, lr, ev, f"{time.time() - t0:.1f}s", "(grid-edge extension)" if extended else "")
+            for lr in GRID[f]:
+                one(lr)
+            # v4 (pre-registered): if the optimum is on a grid edge, extend that family's grid by ONE point (x2 / x0.5)
+            bi = max(range(len(GRID[f])), key=lambda i: res[f][i]["val_acc"])
+            if bi == len(GRID[f]) - 1:
+                one(GRID[f][-1] * 2, True)
+            elif bi == 0:
+                one(GRID[f][0] / 2, True)
         os.makedirs("results/tuning", exist_ok=True)
         json.dump(res, open(f"results/tuning/tune_{fam or 'all'}.json", "w"), indent=1)
         return
@@ -388,6 +481,7 @@ def main():
             b = max(sw, key=lambda r: r["val_acc"])
             tuned[f] = dict(lr=b["lr"], val_acc=b["val_acc"], sweep=sw)
         json.dump(tuned, open("results/tuning/tuned.json", "w"), indent=1)
+        json.dump(dict(budget=H.BUDGET, tuning_seed=1000, grids=GRID), open("results/tuning/meta.json", "w"), indent=1)
         LOG(json.dumps({f: (v["lr"], v["val_acc"]) for f, v in tuned.items()}))
         return
     if mode == "misspec":
@@ -418,16 +512,16 @@ def main():
         return
     if mode == "diag":
         # v3 diagnostic arms (NOT in the scored manifest): frozen recipe + fixed averaging rule
-        seed = int(sys.argv[2]); tuned = json.load(open("results/tuning/tuned.json"))
-        best_f = max(tuned, key=lambda f: tuned[f]["val_acc"])
-        start = dict(family=best_f, lr=tuned[best_f]["lr"], wd=H.DEFAULT_WD[best_f])
+        seed = int(sys.argv[2]); tuned = json.load(open(TUNED))
+        start = dict(START_TRANSFERRED)      # v5: the frozen arm's (transferred) start
         odir = os.environ.get("DIAG_DIR", "results/diagnostics"); os.makedirs(odir + "/ckpt", exist_ok=True)
-        for arm, pol in [("frozen_ema_diag", make_fixed_avg_policy("ema", 0.75, 0.99)),
+        keep = os.environ.get("DIAG_ARMS", "frozen_ema_diag").split(",")   # v4: only the EMA 0.99@75% reference by default
+        for arm, pol in [a_p for a_p in [("frozen_ema_diag", make_fixed_avg_policy("ema", 0.75, 0.99)),
                          ("frozen_ema_diag_bnrecompute", make_fixed_avg_policy("ema", 0.75, 0.99, bn="recompute")),
                          ("frozen_swa_diag", make_fixed_avg_policy("swa", 0.75, every=5)),
                          ("frozen_swa_diag_bnrecompute", make_fixed_avg_policy("swa", 0.75, every=5, bn="recompute")),
                          ("frozen_ema_diag_d0.995_at0.6", make_fixed_avg_policy("ema", 0.6, 0.995)),
-                         ("frozen_ema_diag_d0.999_at0.45", make_fixed_avg_policy("ema", 0.45, 0.999))]:
+                         ("frozen_ema_diag_d0.999_at0.45", make_fixed_avg_policy("ema", 0.45, 0.999))] if a_p[0] in keep]:
             tr, _ = run_controlled(data, seed, start, pol)
             ev = H.evaluate(tr.model, data)
             hist = tr.avg["hist"] if tr.avg else []
@@ -444,10 +538,11 @@ def main():
         return
     seed = int(sys.argv[2])
     arms = sys.argv[3].split(",") if len(sys.argv) > 3 else None
-    tuned = json.load(open("results/tuning/tuned.json"))
+    tuned = json.load(open(TUNED))
     best_f = max(tuned, key=lambda f: tuned[f]["val_acc"])
-    start = dict(family=best_f, lr=tuned[best_f]["lr"], wd=H.DEFAULT_WD[best_f])
-    want = lambda a: arms is None or a in arms
+    start = dict(START_TRANSFERRED)      # v5: shared start of every controller arm (see START_TRANSFERRED)
+    tuned_start = dict(family=best_f, lr=tuned[best_f]["lr"], wd=H.DEFAULT_WD[best_f])
+    want = lambda a: (arms is None and a != "claude_tuned_start") or (arms is not None and a in arms)
     for f in H.FAMILIES:
         if want(f"static_{f}"):
             save(run_static(data, seed, f, tuned[f]["lr"]), f"static_{f}", seed)
@@ -468,6 +563,14 @@ def main():
         lp = f"{OUT}/agent_logs/claude_agent_no_ckpt_seed{seed}.jsonl"
         tr, logs = run_controlled(data, seed, start, make_claude_policy(tuned, f"claude_agent_no_ckpt s{seed}"), False, lp)
         save(tr, "claude_agent_no_ckpt", seed, dict(decision_log=lp))
+    if want("claude_tuned_start"):
+        # v5 optional UNSCORED diagnostic (not in the manifest): Claude from the tuned 30-epoch optimum; its frozen twin is
+        # static_<best family> (bit-identical to frozen from that start). Written under results/diagnostics/.
+        dd = os.environ.get("DIAG_DIR", "results/diagnostics")
+        os.makedirs(f"{dd}/agent_logs", exist_ok=True)
+        lp = f"{dd}/agent_logs/claude_tuned_start_seed{seed}.jsonl"
+        tr, logs = run_controlled(data, seed, tuned_start, make_claude_policy(tuned, f"claude_tuned_start s{seed}", prov=PROV_TUNED), True, lp)
+        save(tr, "claude_tuned_start", seed, dict(decision_log=lp, start=tuned_start, frozen_twin=f"static_{best_f}"), out=dd)
 
 
 if __name__ == "__main__":

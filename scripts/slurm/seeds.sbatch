@@ -1,18 +1,28 @@
 #!/bin/bash
-#SBATCH --job-name=arms
+#SBATCH --job-name=arms5
 #SBATCH --partition=general
 #SBATCH --gres=gpu:1
-#SBATCH --cpus-per-task=4
-#SBATCH --mem=24G
-#SBATCH --time=00:40:00
+#SBATCH --constraint=a100
+#SBATCH --cpus-per-task=6
+#SBATCH --mem=40G
+#SBATCH --time=01:30:00
 #SBATCH --array=0-9
 #SBATCH --output=dsi-slurm-artifacts/%A/slurm_%A_%a.out
 #SBATCH --error=dsi-slurm-artifacts/%A/slurm_%A_%a.err
+# v5 main array: all scored arms on seed $SLURM_ARRAY_TASK_ID + diagnostics (frozen_ema_diag, claude_tuned_start).
+# --constraint=a100: same GPU type for every v5 job.
 nvidia-smi --query-gpu=name,memory.total --format=csv
 export TORCHDYNAMO_DISABLE=1
-# Claude arms are the slowest: run them in a second process concurrently with the non-LLM arms.
-.venv/bin/python src/run_arms.py seed $SLURM_ARRAY_TASK_ID claude_agent,claude_agent_no_ckpt &
-.venv/bin/python src/run_arms.py seed $SLURM_ARRAY_TASK_ID static_adamw,static_sgd_momentum,static_lion,static_muon,frozen_agent,best_val_checkpoint,rule_based,random_controller
-# v3 diagnostic arms (frozen + fixed averaging rule), NOT in the scored manifest -> results/diagnostics/
-.venv/bin/python src/run_arms.py diag $SLURM_ARRAY_TASK_ID
-wait
+S=$SLURM_ARRAY_TASK_ID
+# Claude arms are latency-bound (claude -p calls): one process each, concurrently with the non-LLM arms.
+.venv/bin/python src/run_arms.py seed $S claude_agent & P1=$!
+.venv/bin/python src/run_arms.py seed $S claude_agent_no_ckpt & P2=$!
+# optional UNSCORED diagnostic: Claude from the tuned 30-epoch optimum -> results/diagnostics/ (not in the manifest)
+.venv/bin/python src/run_arms.py seed $S claude_tuned_start & P3=$!
+set -e
+.venv/bin/python src/run_arms.py seed $S static_adamw,static_sgd_momentum,static_lion,static_muon,frozen_agent,best_val_checkpoint,rule_based,random_controller
+# diagnostic arm frozen_ema_diag (frozen + fixed EMA 0.99 from 75%, averaged BN), NOT in the scored manifest -> results/diagnostics/
+.venv/bin/python src/run_arms.py diag $S
+wait $P1
+wait $P2
+wait $P3 || echo "claude_tuned_start diagnostic failed (unscored)"

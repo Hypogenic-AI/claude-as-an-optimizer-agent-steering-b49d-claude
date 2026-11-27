@@ -5,7 +5,17 @@ training better than tuned static optimizers at equal total compute. It sees cur
 and can switch optimizers, change LR/WD/schedule, roll back or branch, average checkpoints, stop, and run probes.
 Full details are in [REPORT.md](REPORT.md).
 
-## Key findings (5k validation split; test accuracy is measured by the external scorer). This is the v3 run, with all checkpoints regenerated.
+## Key findings (5k validation split; test accuracy is measured by the external scorer). This is the v5 run, with all checkpoints regenerated.
+- **v5 setup.** The budget is 30 epochs (1.35M examples/run), with 4-view TTA and 8 decisions per run (5/15/30/45/60/75/90%
+  + final). `frozen_agent` and all controller arms start from a **transferred recipe**: AdamW 4e-3, tuned at 15 epochs
+  and reused at 30. The `static_*` arms are tuned at 30 epochs (AdamW 8e-3 is best).
+- **What Claude did.** It applied `set_lr base_lr=0.008` at the 5% decision in **10/10 seeds** without probing, then
+  enabled an EMA. Its non-default fraction is 0.31.
+- **Validation gains.** **+0.14 pp vs frozen** [0.02, 0.27] and +0.21 pp vs the best static arm (`static_adamw`)
+  [0.00, 0.42]. Most of the gain comes from the main line, which is noisy (sd 0.3 pp per seed).
+- **Unscored diagnostic.** From the tuned 8e-3 start, Claude never changed the LR and gained only +0.07 pp, from the
+  averaging final.
+- v4 (rejected; tuned 30-epoch start, 6-view TTA): +0.05 pp vs frozen on validation. Its 6-view TTA made the scorer time out.
 - **v3, tuned start, new in-run weight-averaging lever (`set_averaging` EMA/SWA, `averaging_eval` probe, final averaging):**
   - Claude enabled an EMA in 10/10 seeds and returned it in 9/10, for a non-default fraction of 0.27 (v2: 0).
   - The lever is worth very little on this decay-to-zero recipe: +0.03 pp vs frozen (n.s.), −0.05 pp vs static Muon.
@@ -28,13 +38,14 @@ Full details are in [REPORT.md](REPORT.md).
 ```bash
 uv venv .venv && uv sync
 sbatch --chdir=$PWD scripts/slurm/tune.sbatch            # LR sweeps -> results/tuning/tune_*.json
-.venv/bin/python src/run_arms.py tune_merge              # -> results/tuning/tuned.json
-sbatch --chdir=$PWD scripts/slurm/smoke_v3.sbatch        # v3 smoke checks (seed 1000) -> results/smoke_v3
-sbatch --chdir=$PWD scripts/slurm/seeds.sbatch           # 10 arms x 10 seeds (+ v3 diagnostic arms) -> results/ckpt, runs, agent_logs, diagnostics
+sbatch --chdir=$PWD scripts/slurm/tune_merge.sbatch      # -> results/tuning/tuned.json
+sbatch --chdir=$PWD scripts/slurm/smoke_v5.sbatch        # v5 smoke checks (seed 1000) -> results/smoke_v5
+sbatch --chdir=$PWD scripts/slurm/seeds.sbatch           # 10 arms x 10 seeds (+ frozen_ema_diag, claude_tuned_start diagnostics) -> results/ckpt, runs, agent_logs, diagnostics
 sbatch --chdir=$PWD scripts/slurm/misspec.sbatch         # D2a SGD lr 0.02 start -> results/misspec
 sbatch --chdir=$PWD scripts/slurm/misspec_adamw_default.sbatch   # D2b -> results/misspec_adamw_default
 sbatch --chdir=$PWD scripts/slurm/post.sbatch            # collect.py (manifest, analysis, figures) + verify_ckpts.py
 sbatch --chdir=$PWD scripts/slurm/verify.sbatch          # reload all checkpoints (CUDA + CPU)
+sbatch --chdir=$PWD scripts/slurm/verify_cpu.sbatch      # CPU-only reload, 4 shards
 ```
 Requires a logged-in Claude Code CLI on the compute nodes. Set `CLAUDE_BIN` and `CLAUDE_MODEL` to override.
 

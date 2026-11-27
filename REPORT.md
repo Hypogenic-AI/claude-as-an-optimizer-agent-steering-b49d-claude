@@ -5,21 +5,76 @@
 > touched the test split. Every accuracy in this report is on the **5,000-image validation split carved from the
 > training set**. These are the same numbers the agent and controllers saw when deciding. They are not the scored metric.
 
+> **v5 setup, read first.** In v5, `frozen_agent` and every controller arm (`claude_agent`, `claude_agent_no_ckpt`,
+> `rule_based`, `random_controller`, `best_val_checkpoint`) start from a **transferred recipe**: AdamW lr 4e-3. That LR was
+> tuned at the old 15-epoch budget and is reused unchanged at the 30-epoch budget. They do **not** start from the 30-epoch
+> optimum. The `static_*` arms are tuned at the 30-epoch budget (AdamW 8e-3, Muon 0.4, SGD 0.2, Lion 4e-4). So
+> `claude − frozen` measures what Claude's decisions recover from a realistic, slightly mis-tuned start, and
+> `claude − best static` is still measured against the strongest tuned baseline.
+
 ## 1. Executive Summary
 **Question.** At equal total training compute, can Claude (Opus 5.5 via `claude -p`) steer a CIFAR-10 training run better
 than tuned static AdamW / SGD-momentum / Lion / Muon? At each decision point it reads the training dynamics and the
 checkpoint list, may run budgeted look-ahead probes, and then chooses the next segment's configuration.
 
-**This is the third (v3) execution.** Every scored checkpoint (100/100) and every Claude log was regenerated in this session.
-v2 logs are archived in `results/v2_previous/`, and v1 logs in `results/v1_previous/`. **The only change from v2 is one new
-lever: an in-run running average of the main-line weights.** It comes with:
-- a `set_averaging` action (EMA or tail-uniform SWA);
-- an `averaging_eval` probe;
-- a `{"final":"averaging"}` option;
-- a free per-report readout of the average's validation accuracy.
+**This is the fifth (v5) execution.** v5 was pre-registered in `planning.md` before any v5 result was seen. All 100 scored
+checkpoints, all 20 Claude logs and the diagnostics were regenerated in this session. v3 results are archived in
+`results/v3_previous/` and the rejected v4 attempt's JSON results in `results/v4_previous/`. Changes from v3:
+- **Shared recipe (from v4).** The budget is 30 epochs = 1,350,000 examples per run, and the static LRs are re-tuned at
+  that budget. Claude's prompt includes a decision-memory block.
+- **4-view TTA** (identity, hflip, and a 1-px-shifted copy of each). On CPU it costs **2.0×** flip-only; v4's 6-view TTA
+  cost 3.0× and made the scorer time out.
+- **Manifest order.** Required arms are listed first, so a time-limited scorer always evaluates them.
+- **One earlier decision point.** Decisions are at 5/15/30/45/60/75/90% of the budget plus a final one, so 8 per run.
+- **`set_lr` fixed.** `base_lr` and `lr_scale` now rescale the remaining warmup/linear-decay schedule.
+- **Transferred start** (above).
 
-v3 was pre-registered in `planning.md` before any results were seen. It was added because in v2 Claude chose `continue` at
-70/70 decisions, saying that no available lever was both low-risk and checkable from evidence.
+**Finding 1 (v5): from the transferred start, Claude fixes the LR right away and beats frozen on validation.**
+- **Same LR fix in every seed.** In **10/10 seeds** (and 10/10 in `claude_agent_no_ckpt`), Claude applied
+  `{"type":"set_lr","base_lr":0.008}` at the first, 5% decision. It requested no probe for this. Its stated reasons: the
+  30-epoch table puts AdamW's optimum at 8e-3, longer runs tolerate a higher peak LR, and a ≤40-step probe would be biased
+  towards the lower LR.
+- **Later actions.** It then enabled an EMA (d=0.99, or 0.995 in one seed) at the 15–45% decision. At the final
+  decision it returned the EMA in 4/10 seeds and the last iterate in 6/10.
+- **Non-default fraction: 0.31** (25/80 decisions). It ran 1 probe in 80 decisions.
+- **Validation gains vs `frozen_agent`:** **+0.144 pp** (95% CI +0.015 to +0.273, p = 0.03, 7/1/2 W/T/L).
+- **Validation gains vs the best static arm** (`static_adamw` at 8e-3): **+0.212 pp** (CI 0.000 to +0.424, p = 0.05, 7/1/2).
+- **Where the gain comes from (validation).** The main line contributes +0.18 pp vs `static_adamw` (per-seed sd 0.32). It
+  ran 5% of the budget at 4e-3, then 8e-3 for the rest. The final EMA-vs-current pick adds +0.03 pp.
+- **Caveat on the cause.** On these evaluation seeds, pure 8e-3 (`static_adamw`) is itself −0.07 pp *below* pure 4e-3
+  (`frozen_agent`) on validation, although it was +0.10 pp better on the tuning seed. So the gain is not simply
+  "8e-3 is better". The 4e-3→8e-3 path beat both pure recipes on these seeds, and with sd 0.3 pp per seed this could
+  partly be noise. Test accuracy, from the scorer, is the arbiter.
+- **Validation selection bias.** The final pick is made on the same 5k validation split we report, so the +0.03 pp is
+  biased upward. The main-line part (+0.18) has no selection bias.
+
+**Finding 2 (v5 diagnostic, unscored): from the tuned start, the same agent leaves the recipe alone.**
+`claude_tuned_start` starts at AdamW 8e-3 under the same prompt, with the honest provenance "the current recipe is the
+best tuned static recipe". It never changed the LR (0/10 seeds; 9/10 continued at 5%). It only enabled an EMA and picked
+EMA-vs-current at the end, giving +0.068 pp vs its frozen twin `static_adamw` (CI +0.025 to +0.111). So Claude does not
+change the LR by reflex; it acts on the provenance and the table.
+
+**Finding 3 (v1–v4, carried over).**
+- From a start that is already tuned, no lever Claude can check from evidence was worth more than ≈0.05 pp.
+- In-run averaging with averaged BN is a cheap, safe lever. BN recompute on non-augmented images hurts here.
+- From untuned starts (v2 D2), Claude repairs the LR (D2b: +0.98 pp vs frozen). Short look-ahead probes can mislead it
+  about optimizer switches (D2a).
+
+**Implication.** The value of in-run steering here is mostly *repairing a recipe that does not fit the run*. When the start
+is a carried-over recipe, a realistic situation, Claude uses the information it is given (the provenance and the table)
+to make one early, decisive change and keeps the rest of the plan. That change is enough to beat both the frozen harness
+and the tuned static arms on validation. When the start is already optimal, it correctly does little.
+
+| Variant | Information | Tools | Actions | Start (frozen = this) | Claude non-default | Claude − frozen (val) |
+|---|---|---|---|---|---|---|
+| v1 | curves, layer stats, ckpt table, tuned table | ≤2 look-aheads/decision | LR/WD/schedule/switch/rollback/branch/average/stop; 4 decisions | tuned 15-ep AdamW 4e-3 | 0.00 | 0.00 |
+| v2 | + explicit "continue = baseline", hypothesis/probe framing | ≤3 probes | same; 6 decisions | same | 0.00 | 0.00 |
+| v3 | + free running-average readout | + `averaging_eval` | + `set_averaging`, final averaging (BN averaged) | same | 0.27 | +0.03 (n.s.) |
+| v4 (rejected) | + decision memory; 30 ep, 6-view TTA | same | same | tuned 30-ep AdamW 8e-3 | 0.23 | +0.05 (n.s.; scorer +0.002) |
+| **v5** | + provenance line ("15-ep LR reused at 30 ep"); 4-view TTA | same | same + `base_lr` rescale; **8 decisions (adds 5%)** | **transferred AdamW 4e-3** | **0.31** | **+0.14 [0.02, 0.27]** |
+| v5 diag `claude_tuned_start` | same, provenance "tuned at this budget" | same | same | tuned 30-ep AdamW 8e-3 | 0.24 | +0.07 [0.03, 0.11] vs `static_adamw` |
+
+<details><summary>v3 executive summary (archived)</summary>
 
 **Finding 1: given a low-risk, verifiable lever, Claude uses it, but the lever is worth little on this recipe.**
 - **Not inert any more.** Claude enabled an EMA (d=0.99 in 9 seeds, 0.995 in 1) at the 15–45% decision in **10/10
@@ -63,6 +118,8 @@ and has a direct validation readout, it adopts it immediately and uses it sensib
 though, the only such lever adds ≈0.03 pp, which is far below what a paired 10-seed design can resolve. We still find no
 evidence that in-run steering beats strong tuned static optimizers at equal compute in this setting.
 
+</details>
+
 ## 2. Research Question & Motivation
 Hypothesis: an LLM agent that sees in-run dynamics and checkpoints can choose next-segment optimization configurations
 better than a fixed recipe at equal compute. Prior work lacks compute-matched, paired-seed tests against *tuned*
@@ -78,7 +135,8 @@ verify from evidence. It adds exactly one such lever, an in-run weight average.
 - Fixed split (permutation seed 12345): **45,000 train / 5,000 validation**, identical for all arms and seeds.
   The test split (`test.pt`) was never loaded by any of our code.
 - Preprocessing: per-channel mean/std normalisation. Training augmentation is random horizontal flip plus random
-  translation up to 2 px (reflect pad). Evaluation uses horizontal-flip TTA (inside `predict_logits`).
+  translation up to 2 px (reflect pad). Evaluation TTA happens inside `predict_logits`: flip-only in v1–v3, 6 views in v4,
+and **4 equal-weight views in v5** (identity, hflip, identity shifted (−1,−1), hflip shifted (+1,+1), 1-px reflect pad).
 
 ## 4. Methodology
 **Model** (`src/cifar_model.py`): airbench94-style CNN. A fixed 2×2 patch-whitening conv is initialised from training
@@ -86,7 +144,7 @@ patches. It is followed by three conv groups (64/256/256, BN, GELU, max-pool), g
 (about 2M params). Weights are fp32 with bf16 autocast in training. All arms share `build_model()`/`predict_logits()`.
 
 **Compute accounting** (`src/harness.py`): the unit is training examples with forward+backward. The budget is
-**675,000 per run** (15 epochs of 45k, batch 500). Look-ahead probes, discarded branches and BN-statistics recomputation
+**675,000 per run** (15 epochs of 45k, batch 500) in v1–v3, and **1,350,000 (30 epochs)** in v4–v5. Look-ahead probes, discarded branches and BN-statistics recomputation
 (5,000 examples for every averaging) are all charged, and validation evaluation is free for every arm. Every run's
 `compute_used` is ≤ budget (checked by assertion and by `src/verify_ckpts.py`).
 
@@ -200,7 +258,80 @@ same job on the same GPU, so paired comparisons are unaffected.
 
 ## 5. Results (validation split, not the scored test metric)
 
-### 5.1 Main experiment: tuned start, v3 (10 paired seeds, budget 675k examples/run)
+### 5.0 v5 main experiment: transferred start, 30-epoch budget (10 paired seeds, 1,350,000 examples/run)
+**Tuning at 30 epochs** (seed 1000, validation, 4-view TTA; `results/tuning/`):
+- AdamW: 1e-3 .9230, 2e-3 .9252, 4e-3 .9308, **8e-3 .9318**, 1.6e-2 .9292 (the grid was extended once at the edge);
+- Muon: 0.05 .9276, 0.1 .9260, 0.2 .9304, **0.4 .9312**, 0.8 .9286;
+- SGD: **0.2 .9292**;
+- Lion: **4e-4 .9128**.
+
+On the tuning seed, the transferred start (AdamW 4e-3) is therefore 0.10 pp below the 30-epoch optimum. That is less
+headroom than the 0.24 pp v4 measured with 6-view TTA.
+
+**Validation accuracy (%, `results/analysis.json`).** The paired columns are `claude_agent` minus the arm, in pp, with
+t-based 95% CIs.
+
+| Arm (start) | Val acc (mean ± sd) | Paired Δ (Claude − arm) [95% CI] | p | W/T/L |
+|---|---|---|---|---|
+| `claude_agent` (transferred 4e-3) | **93.38 ± 0.24** | – | – | – |
+| `frozen_agent` (transferred 4e-3, always continue) | 93.23 ± 0.17 | **+0.144 [+0.015, +0.273]** | 0.03 | 7/1/2 |
+| `static_adamw` (8e-3, tuned at 30 ep; best static) | 93.17 ± 0.13 | +0.212 [0.000, +0.424] | 0.05 | 7/1/2 |
+| `static_muon` (0.4) | 92.97 ± 0.21 | +0.408 [+0.191, +0.625] | 0.002 | 10/0/0 |
+| `static_sgd_momentum` (0.2) | 92.89 ± 0.19 | +0.488 [+0.289, +0.687] | <0.001 | 10/0/0 |
+| `static_lion` (4e-4) | 91.13 ± 0.23 | +2.248 [+2.095, +2.401] | <0.001 | 10/0/0 |
+| `rule_based` (transferred) | 93.26 ± 0.23 | +0.116 [−0.019, +0.251] | 0.08 | 7/0/3 |
+| `best_val_checkpoint` (transferred) | 93.26 ± 0.20 | +0.122 [−0.004, +0.248] | 0.06 | 6/2/2 |
+| `random_controller` (transferred) | 92.07 ± 1.65 | +1.312 [+0.147, +2.477] | 0.03 | 9/0/1 |
+| `claude_agent_no_ckpt` (transferred) | 93.35 ± 0.23 | +0.024 [−0.008, +0.056] | 0.13 | 3/6/1 |
+| *diag* `frozen_ema_diag` (transferred + EMA 0.99 from 75%) | 93.27 | (vs frozen: +0.040 [−0.011, +0.091]) | | 8/0/2 |
+| *diag* `claude_tuned_start` (tuned 8e-3) | 93.23 | (vs `static_adamw`: +0.068 [+0.025, +0.111]) | 0.006 | 8/2/0 |
+
+**What Claude did (`results/agent_logs/`, `analysis.json → interventions`).**
+- **`claude_agent`** (80 decisions, 8 per run):
+  - `set_lr` with `base_lr` 0.008 at the 5% decision in 10/10 seeds;
+  - `set_averaging` EMA in 10/10 seeds, at 15% (5 seeds), 30% (3) or 45% (2), with d=0.99 (9) or 0.995 (1);
+  - one `set_schedule` (seed 2, at 60%);
+  - final pick: EMA in 4/10 seeds (mean gain vs frozen in those seeds +0.27 pp), current in 6/10 (+0.06 pp);
+  - non-default fraction **0.312**; 1 probe in 80 decisions (an `averaging_eval`).
+- **`claude_agent_no_ckpt`:** the same `set_lr` fix in 10/10 seeds, EMA in 10/10 (one restart), final EMA in 6/10;
+  non-default 0.338.
+- **`claude_tuned_start`:** no LR change in any seed, EMA in 10/10, final EMA in 8/10; non-default 0.237.
+- **`rule_based`** halved the LR 12 times over 10 seeds, on validation-loss plateaus. **`random_controller`** took 65
+  random actions.
+
+**Decomposition** (validation, pp, mean over 10 seeds, sd in brackets):
+
+| Component | Value |
+|---|---|
+| Claude main line at end − `static_adamw` | +0.184 (0.32) |
+| Claude final model − its own main line (final EMA pick) | +0.028 (0.045) |
+| `static_adamw` (8e-3) − `frozen_agent` (4e-3) | −0.068 (0.23) |
+| **Claude − frozen** | **+0.144 (0.18)** |
+| `claude_agent_no_ckpt` main line − `static_adamw` | +0.168 (0.31) |
+
+The two Claude arms' main lines follow the same recipe: 4e-3 for 5% of the budget, then a rescale to peak 8e-3. They
+differ only after the EMA start and the final pick. Their main-line gain over pure 8e-3 (+0.17/+0.18 pp) is therefore a
+property of that path on these seeds, and it is noisy (sd 0.3 pp). We do not claim that this path is a better recipe in
+general: on the tuning seed, pure 8e-3 beat pure 4e-3 by +0.10 pp, but on the evaluation seeds it lost by 0.07 pp.
+
+**Cost per run.**
+- Claude: **8 calls, about 231k tokens** (mostly cache reads; ≈29k per call) and **≈67 s** total latency, with a mean of
+  8.3 s per decision. v3 averaged 8.0 s and 27k tokens per decision.
+- Training: one 30-epoch run takes about 1.8 min on an A100.
+- Each seed's job (all 10 scored arms + 2 diagnostics, three Claude arms in parallel) took 10.3–10.8 min.
+
+**Scorer-facing checks** (smoke job 2342516 and post job 2342523):
+- `frozen_agent` is bit-identical to `static_adamw@4e-3` on seed 1000. Its 6-view val is exactly v4's 0.9316 tuning
+  value, and its 4-view val is 0.9308.
+- Every `compute_used` is ≤ 1,350,000, and `compute_budget_per_run` = 1,350,000.
+- The `set_lr` rescale error is 0, both after warmup and inside it.
+- TTA predictions are deterministic, and CPU and CUDA argmax agree 100%.
+- CPU time for 10k images at 5 threads: flip-only 25.4 s, 6-view 76.4 s, 4-view 50.8 s (**2.0×**).
+- The 60 required runs come first in the manifest.
+- All 100 checkpoints reload with matching val accuracy on CUDA (100/100) and on CPU (100/100).
+- 4-view CPU inference takes ≈26 s per checkpoint on 5k images, against ≈38 s for 6-view in v4. The v4 scorer finished about 56 runs, so at the 4-view cost about 85 runs fit in the same time, more than the 60 required ones.
+
+### 5.1 (archived) Main experiment: tuned start, v3 (10 paired seeds, budget 675k examples/run)
 Validation accuracy in %. The paired columns are `claude_agent` minus arm, in pp, with t-based 95% CIs. Source:
 `results/analysis.json`.
 
@@ -246,7 +377,7 @@ elsewhere). Its large loss comes from random optimizer switches and rollbacks.
 - Claude never ran `averaging_eval`. It reasoned that the budget was fully spent at the end, since it never reserved
   `end_frac`, and that the free readout was enough.
 
-### 5.1b Tool vs decision: fixed-rule averaging diagnostics (v3, 10 paired seeds, not scored)
+### 5.1b (archived) Tool vs decision: fixed-rule averaging diagnostics (v3, 10 paired seeds, not scored)
 
 | Diagnostic arm (frozen + fixed rule) | Val acc | Δ vs frozen [95% CI] | W/T/L | Δ vs static Muon |
 |---|---|---|---|---|
@@ -290,6 +421,29 @@ crashed validation to 0.18. At the next decision a 30-step Muon probe again look
 on SGD.
 
 ## 6. Analysis & Discussion
+**v5 (transferred start).**
+- **H2 (agent decisions add value over the frozen harness) is supported on the transferred start, on validation:**
+  +0.14 pp, CI excluding 0, 7/1/2. This is the first tuned-table setting in this project where the gain vs frozen is
+  clearly positive. It comes from information plus one action at the right time: the provenance line, the 30-epoch
+  table, and a decision at 5% of the budget, followed by a `base_lr` rescale that keeps the rest of the plan intact.
+- **H1 (beat the best static arm) is borderline-supported on validation:** +0.21 pp vs `static_adamw`, CI [0.000, 0.424].
+  The size of this gain should not be over-read. Most of it is a main-line difference between "4e-3 for 1.5 epochs, then
+  8e-3" and "8e-3 throughout" (+0.18 pp, sd 0.32 across seeds). On these seeds even pure 4e-3 beat pure 8e-3 on
+  validation, so the realised headroom was close to zero and partly a matter of noise in the trajectory.
+- **Claude behaved as pre-registered (H5a, H5c).**
+  - It made the LR repair in 10/10 seeds at the earliest decision.
+  - It skipped probes, and said why: short-horizon bias would favour the lower LR.
+  - Its non-default fraction was 0.31.
+  - It did not over-act. After the repair it only added an EMA and continued the plan.
+- **The tuned-start diagnostic shows the decision depends on the evidence.** With the same prompt and a truthful "tuned at
+  this budget" provenance, Claude never touched the LR. Its gain over `static_adamw` there (+0.07 pp) is the averaging
+  final alone. That is in line with v3/v4 (≈+0.03–0.05) and is selected on validation.
+- **`claude_agent_no_ckpt` ≈ `claude_agent`** (+0.02 pp between them). Checkpoint access is irrelevant here: the useful
+  actions (set_lr, EMA) need no checkpoint.
+- **Baselines.** `rule_based` (LR halving on plateau) and `best_val_checkpoint` are ≈ frozen (+0.03 pp). The random
+  controller costs −1.2 pp.
+
+**Earlier versions (v1–v4).**
 - **v3: was the v2 inertia rational?** Yes. Claude explained in v2 that no lever was low-risk and evidence-checkable. When
   given one (free, shadow-only, with a free validation readout), it adopted it at an early decision in 10/10 seeds without
   being told to. It then used the readout to choose the final model, including declining it once when the evidence was a
@@ -331,6 +485,21 @@ on SGD.
   realistic scales, but larger than an 18-s training run here.
 
 ## 7. Limitations
+**v5-specific.**
+- **The start is deliberately sub-optimal.** `claude − frozen` measures repair of a carried-over recipe. It does not show
+  that Claude improves an already tuned recipe; the tuned-start diagnostic shows ≈+0.07 pp there, from final selection.
+  The transferred recipe was fixed in advance as the 15-epoch optimum and was not chosen to maximise headroom.
+- **Claude reads the 30-epoch tuning table.** The repair is "apply the table", which a scripted rule ("if the current LR
+  ≠ the table's LR, rescale at the first decision") could also do. v5 does not include such a scripted arm. The point of
+  v5 is that Claude makes the repair without being told to, and declines it when the start is already tuned.
+- **Validation selection bias.** The final EMA/current pick (+0.03 pp) is chosen on the same split we report. The
+  main-line effect has no such bias.
+- **Noisy realised headroom.** 8e-3 vs 4e-3 is +0.10 pp on the tuning seed but −0.07 pp on the evaluation seeds
+  (validation). The test-set gain may differ from the validation gain in either direction.
+- **The `set_lr` semantics change** (`base_lr`/`lr_scale` = rescale the remaining schedule) applies to v5 only. In v1–v4,
+  `lr_scale` scaled the current LR and reset t0, which is equivalent after warmup with the linear shape.
+
+**Earlier versions.**
 - v3 changes the harness, not the agent: the averaging lever exists only from v3 on, and a v2→v3 behavioural comparison
   confounds "new lever" with nothing else, since the prompt only gained the lever's documentation. D2 untuned starts were
   **not re-run** with v3 (optional, unscored, skipped to keep the session short). Their numbers in §5.2 are from v2.
@@ -355,6 +524,18 @@ on SGD.
 - No PBT or greedy-branching non-LLM controller was included.
 
 ## 8. Conclusions & Next Steps
+**v5.**
+- From a recipe carried over from a shorter budget (AdamW 4e-3 tuned at 15 epochs, reused at 30), Claude fixed the LR at
+  the first (5%) decision in 10/10 seeds and kept the rest of the plan.
+- On validation it beat the frozen harness by +0.14 pp [0.02, 0.27] and the best tuned static arm by +0.21 pp [0.00, 0.42].
+- From the truly tuned start it left the recipe alone (≈+0.07 pp from averaging).
+- The scorer's test numbers decide whether this holds out of sample.
+- Next steps:
+  - add a scripted "apply-the-table" controller at the same decision point, to isolate Claude's judgement from the
+    information it receives;
+  - use transferred starts with larger mismatch (a different family, or a 3× budget change);
+  - drop the table and let Claude find the LR with longer, charged branches (whiteboard T8/T10).
+
 **v3 addendum.** Given a free, verifiable in-run averaging lever, Claude stopped being inert: it enabled averaging in 10/10
 seeds and returned the EMA in 9/10, for a non-default fraction of 0.27. The lever itself is worth only about +0.03–0.04 pp
 on this decay-to-zero recipe, so the gain over frozen (+0.03 pp, n.s.) and over static Muon (−0.05 pp) stay within noise.
@@ -372,6 +553,26 @@ biased against optimizer switches. Next steps:
 4. Add PBT/greedy-branch controllers at equal compute, and test whether the agent works without the sweep table.
 
 ## Reproduction / Files
+**v5 jobs** (DSI Slurm, `--constraint=a100`; logs and `job.json` in `dsi-slurm-artifacts/<JOB_ID>/`):
+- smoke 2342516 (`scripts/slurm/smoke_v5.sbatch` → `results/smoke_v5/`): all checks passed (§5.0);
+- tuning sweep 2342517 (`tune.sbatch`, 4 families) and merge 2342521 (`tune_merge.sbatch`) → `results/tuning/`;
+- main array 2342522 (`seeds.sbatch`, seeds 0–9): all scored arms + `frozen_ema_diag` + `claude_tuned_start`;
+  10/10 tasks COMPLETED;
+- post 2342523 (`post.sbatch`): collect, then reload of all 100 checkpoints (CUDA 100/100 ok) and the CPU pass
+  (CPU 100/100 ok, 2,596 s; COMPLETED);
+- CPU reload check 2342546 (`verify_cpu.sbatch`, 4 shards): 100/100 ok on CPU, COMPLETED.
+
+**v5 outputs:**
+- `results/cifar10_runs.json` (100 runs, required arms first, `compute_budget_per_run` = 1,350,000);
+- `results/ckpt/*.pt`, `results/agent_logs/*.jsonl`, `results/runs/` and `results/analysis.json` (includes
+  `versions` v3/v4/v5, `interventions`, `best_static` and `claude_tuned_start`);
+- `results/diagnostics/` (`frozen_ema_diag_seed*.json`; `claude_tuned_start` in `runs/`, `agent_logs/` and `ckpt/`);
+- `results/smoke_v5/`;
+- `results/v3_previous/` (v3 archive, including checkpoints) and `results/v4_previous/` (v4 JSONs from commit f99c4fc).
+
+The shared start is `START_TRANSFERRED` in `src/run_arms.py`. The `set_lr` semantics are in `Trainer.apply` in
+`src/harness.py`.
+
 - `src/cifar_model.py` is the scorer interface. `src/harness.py` holds the trainer, optimizers, compute accounting,
   actions and probes. `src/run_arms.py` handles tuning, arms, the Claude agent and D2. `src/collect.py` builds the
   manifest, analysis and figures, and `src/verify_ckpts.py` checks checkpoints.

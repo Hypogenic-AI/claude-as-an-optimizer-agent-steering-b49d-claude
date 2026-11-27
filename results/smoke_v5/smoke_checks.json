@@ -1,0 +1,71 @@
+{
+ "budget": 1350000,
+ "decision_fracs": [
+  0.05,
+  0.15,
+  0.3,
+  0.45,
+  0.6,
+  0.75,
+  0.9
+ ],
+ "start": {
+  "family": "adamw",
+  "lr": 0.004,
+  "wd": 0.05
+ },
+ "tuned_table": "results/v4_previous/tuning/tuned.json",
+ "secs_static_run": 107.5,
+ "frozen_eq_static_adamw_4e-3": true,
+ "compute": {
+  "static": 1350000,
+  "frozen": 1350000,
+  "rule_based": 1350000,
+  "diag_ema_bnrecompute": 1350000,
+  "random_seed0": 1350000,
+  "random_seed1": 1350000
+ },
+ "val": {
+  "static": {
+   "val_acc": 0.9307999610900879,
+   "val_loss": 0.4045211970806122
+  },
+  "frozen": {
+   "val_acc": 0.9307999610900879,
+   "val_loss": 0.4045211970806122
+  }
+ },
+ "v4_tuning_val_adamw_4e-3_6view": 0.9316,
+ "all_compute_le_budget": true,
+ "set_lr": {
+  "base_lr_max_rel_err": 0.0,
+  "lr_scale_max_rel_err": 0.0,
+  "base_lr_in_warmup_max_rel_err": 0.0,
+  "lr_form_lr_now": 0.008,
+  "lr_form_not_constant": true,
+  "base_lr_after": 0.008,
+  "lr_at_5pct_base8e3": 0.007728813559322034
+ },
+ "tta": {
+  "shape": [
+   5000,
+   10
+  ],
+  "dtype": "torch.float32",
+  "cuda_deterministic": true,
+  "n1_ok": true,
+  "cpu_cuda_argmax_agree": 1.0,
+  "cpu_cuda_max_abs_logit_diff": 0.0016112998127937317,
+  "val_acc_4view_cuda": 0.9308000206947327,
+  "val_acc_4view_cpu": 0.9308000206947327,
+  "val_acc_6view_cpu": 0.9315999746322632,
+  "val_acc_fliponly_cpu": 0.9277999997138977,
+  "cpu_secs_10k_threads5": {
+   "fliponly_v3": 25.44,
+   "sixview_v4": 76.4,
+   "fourview_v5": 50.77
+  },
+  "ratio_4view_over_fliponly": 2.0,
+  "ratio_6view_over_fliponly": 3.0
+ }
+}

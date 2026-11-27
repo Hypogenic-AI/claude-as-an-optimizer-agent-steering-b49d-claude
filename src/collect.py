@@ -10,8 +10,11 @@ sys.path.insert(0, os.path.dirname(__file__))
 import harness as H
 from run_arms import CLAUDE_MODEL
 
-ARM_ORDER = ["claude_agent", "frozen_agent", "static_adamw", "static_sgd_momentum", "static_lion", "static_muon",
-             "rule_based", "random_controller", "best_val_checkpoint", "claude_agent_no_ckpt"]
+# v5: manifest order = REQUIRED arms first (arm-major, seeds ascending), then recommended arms, so a time-limited scorer
+# always evaluates every required (arm, seed) before any recommended run.
+REQUIRED = ["claude_agent", "frozen_agent", "static_adamw", "static_sgd_momentum", "static_lion", "static_muon"]
+RECOMMENDED = ["rule_based", "random_controller", "best_val_checkpoint", "claude_agent_no_ckpt"]
+ARM_ORDER = REQUIRED + RECOMMENDED
 
 
 def load(dirn):
@@ -47,7 +50,26 @@ def action_stats(pattern):
                 action_types=types, probe_requests=sum(r["prompt"].count("=====ROUND=====") for r in rows),
                 mean_latency_s=round(float(np.mean([r["latency_s"] for r in rows])), 2),
                 mean_tokens=round(float(np.mean([r["tokens"] for r in rows]))),
-                total_probe_compute=int(sum(r["probe_compute"] for r in rows)))
+                total_probe_compute=int(sum(r["probe_compute"] for r in rows)),
+                **per_run_costs(pattern))
+
+
+def per_run_costs(pattern):
+    """v4: Claude cost per RUN (sum over its decision points), plus memory-block presence."""
+    per = []
+    for f in sorted(glob.glob(pattern)):
+        rows = [json.loads(l) for l in open(f)]
+        per.append(dict(tokens=sum(r["tokens"] for r in rows), latency_s=sum(r["latency_s"] for r in rows),
+                        n_probes=sum(len(r.get("probes", [])) for r in rows),
+                        n_nondefault=sum(not r["is_default"] for r in rows),
+                        memory_prompts=sum("## Your previous decisions in this run" in r["prompt"] for r in rows)))
+    if not per:
+        return {}
+    mean = lambda k: round(float(np.mean([p[k] for p in per])), 2)
+    return dict(per_run=dict(n_runs=len(per), mean_tokens=mean("tokens"), mean_latency_s=mean("latency_s"),
+                             mean_probes=mean("n_probes"), mean_nondefault=mean("n_nondefault"),
+                             runs_with_any_probe=sum(p["n_probes"] > 0 for p in per),
+                             total_memory_prompts=sum(p["memory_prompts"] for p in per)))
 
 
 def main():
@@ -65,6 +87,9 @@ def main():
             if arm.startswith("claude_agent"):
                 e["decision_log"] = r["decision_log"]
             manifest["runs"].append(e)
+    ma = [e["arm"] for e in manifest["runs"]]
+    nreq = sum(a in REQUIRED for a in ma)
+    assert all(a in REQUIRED for a in ma[:nreq]), "required arms must come first in the manifest"
     json.dump(manifest, open("results/cifar10_runs.json", "w"), indent=1)
 
     an = dict(note="VALIDATION split (5k carved from train) only; test accuracy is measured by the external scorer.",
@@ -144,6 +169,55 @@ def main():
                 paired_vs_static_muon=paired(arm, "static_muon", tmp, [s for s in ss if ("static_muon", s) in runs]),
                 bn_averaged_minus_final_pp=dict(mean=round(float(np.mean(bias)), 3), max_abs=round(float(np.max(np.abs(bias))), 3)) if bias else None,
                 compute_used_max=max(dg[(arm, s)]["compute_used"] for s in ss))
+    # v5: best static arm (by mean val) and Claude's paired gain over it
+    st_means = {a: an["arms"][a]["mean"] for a in REQUIRED[2:] if a in an["arms"]}
+    if st_means:
+        bs = max(st_means, key=st_means.get)
+        an["best_static"] = dict(arm=bs, mean=st_means[bs], paired_claude_minus_best_static=an["paired_vs_claude"].get(bs))
+
+    # v5: what Claude did per seed (non-continue events with their budget fraction), LR repairs in particular
+    def intervention_block(arm, rdict, ss):
+        per = []
+        for s in ss:
+            if (arm, s) not in rdict:
+                continue
+            ev = [dict(frac=round(e["compute"] / H.BUDGET, 3), **{k: v for k, v in e.items() if k != "compute"})
+                  for e in rdict[(arm, s)]["events"] if e.get("type") != "continue" or len(e) > 2]
+            lr_ev = [e for e in ev if "base_lr" in e or "lr" in e]
+            per.append(dict(seed=s, events=ev, first_lr_change=lr_ev[0] if lr_ev else None))
+        n_lr = sum(p["first_lr_change"] is not None for p in per)
+        return dict(per_seed=per, n_seeds_lr_change=n_lr,
+                    first_lr_change_fracs=[p["first_lr_change"]["frac"] for p in per if p["first_lr_change"]])
+    an["interventions"] = {a: intervention_block(a, runs, seeds) for a in ["claude_agent", "claude_agent_no_ckpt"]}
+
+    # v5 optional UNSCORED diagnostic: claude_tuned_start (Claude from the tuned 30-epoch optimum; frozen twin = static_<best>)
+    tsr = load("results/diagnostics/runs")
+    if tsr:
+        ss = sorted(s for (a, s) in tsr if a == "claude_tuned_start")
+        twin = tsr[("claude_tuned_start", ss[0])].get("frozen_twin", "static_adamw")
+        tmp = {**runs, **tsr}
+        an["claude_tuned_start"] = dict(
+            note="UNSCORED diagnostic: same v5 harness, start = tuned 30-epoch optimum; frozen twin = " + twin,
+            n=len(ss), val_mean=round(100 * float(np.mean([tsr[("claude_tuned_start", s)]["val_acc"] for s in ss])), 3),
+            paired_vs_frozen_twin=paired("claude_tuned_start", twin, tmp, [s for s in ss if (twin, s) in runs]),
+            paired_vs_claude_agent=paired("claude_tuned_start", "claude_agent", tmp, [s for s in ss if ("claude_agent", s) in runs]),
+            actions=action_stats("results/diagnostics/agent_logs/claude_tuned_start_seed*.jsonl"),
+            interventions=intervention_block("claude_tuned_start", tsr, ss))
+
+    # v5: comparison with archived v3 (15 ep, flip-only TTA, tuned start) and v4 (30 ep, 6-view TTA, tuned start) runs
+    prev = {v: json.load(open(f"results/{v}_previous/analysis.json")) for v in ("v3", "v4")
+            if os.path.exists(f"results/{v}_previous/analysis.json")}
+    if prev:
+        cur = dict(arms=an["arms"], paired_vs_claude=an["paired_vs_claude"], actions=an["actions"])
+        allv = {**prev, "v5": cur}
+        an["versions"] = dict(
+            note="validation means (pp). v3: 675k budget, flip-only TTA, start = tuned 15-ep optimum; v4: 1.35M budget, "
+                 "6-view TTA, start = tuned 30-ep optimum (AdamW 8e-3); v5: 1.35M budget, 4-view TTA, 8 decisions, "
+                 "start = 15-ep recipe transferred to 30 ep (AdamW 4e-3), statics tuned at 30 ep.",
+            arms={a: {v: allv[v]["arms"].get(a, {}).get("mean") for v in allv} for a in ARM_ORDER},
+            claude_vs_frozen_pp={v: (allv[v]["paired_vs_claude"].get("frozen_agent") or {}).get("mean_pp") for v in allv},
+            nondefault_fraction={v: allv[v]["actions"]["claude_agent"].get("nondefault_fraction") for v in allv})
+    an["compute_budget_per_run"] = H.BUDGET
     an = {k: v for k, v in an.items() if v is not None}
     json.dump(an, open("results/analysis.json", "w"), indent=1)
     print(json.dumps({k: an[k] for k in an if k != "misspec"}, indent=1))
@@ -163,7 +237,7 @@ def main():
             h = runs[(arm, s0)]["history"]
             ax[0].plot([x["epoch"] for x in h], [x["val_acc"] for x in h], label=arm, lw=1.5)
     ax[0].set_xlabel("compute (epochs of 45k examples)"); ax[0].set_ylabel("validation accuracy")
-    ax[0].set_ylim(0.6, 0.94); ax[0].set_title(f"Main-line validation curves (seed {s0})"); ax[0].legend(fontsize=7)
+    ax[0].set_ylim(0.6, 0.96); ax[0].set_title(f"Main-line validation curves (seed {s0})"); ax[0].legend(fontsize=7)
     names = [a for a in ARM_ORDER[1:] if an["paired_vs_claude"].get(a)]
     ms_ = [an["paired_vs_claude"][a]["mean_pp"] for a in names]
     lo = [an["paired_vs_claude"][a]["mean_pp"] - an["paired_vs_claude"][a]["ci95"][0] for a in names]

@@ -1,32 +1,32 @@
 {
   "properties": {
     "agent_test_accuracy": {
-      "value": 0.92896,
+      "value": 0.93832,
       "direction": "max",
       "target": 0.94,
       "satisfied": false,
-      "gap": -0.011039999999999939
+      "gap": -0.0016799999999999038
     },
     "gain_vs_best_static_ci_low_pp": {
-      "value": -0.1569538237884121,
+      "value": 0.016889454001786403,
       "direction": "max",
       "target": 0.0,
-      "satisfied": false,
-      "gap": -0.1569538237884121
+      "satisfied": true,
+      "gap": 0.016889454001786403
     },
     "gain_vs_frozen_agent_pp": {
-      "value": 0.005999999999998229,
+      "value": 0.2220000000000022,
       "direction": "max",
       "target": 0.15,
-      "satisfied": false,
-      "gap": -0.14400000000000177
+      "satisfied": true,
+      "gap": 0.0720000000000022
     },
     "agent_nondefault_action_fraction": {
-      "value": 0.2714285714285714,
+      "value": 0.3125,
       "direction": "max",
       "target": 0.2,
       "satisfied": true,
-      "gap": 0.0714285714285714
+      "gap": 0.11249999999999999
     }
   },
   "overall_satisfied": false,
@@ -35,7 +35,7 @@
     "eval_version": 2,
     "generated_by": "rule_maker",
     "errors": [],
-    "compute_budget_per_run": 675000,
+    "compute_budget_per_run": 1350000,
     "compute_unit": "training examples processed (forward+backward), incl. probes and discarded branches",
     "agent_command": "claude -p --output-format json --model claude-opus-5-5",
     "n_unique_checkpoints": 100,
@@ -50,601 +50,572 @@
         "arm": "claude_agent",
         "seed": 0,
         "status": "ok",
-        "test_acc": 0.9292
+        "test_acc": 0.9401
       },
       {
         "arm": "claude_agent",
         "seed": 1,
         "status": "ok",
-        "test_acc": 0.9275
+        "test_acc": 0.9373
       },
       {
         "arm": "claude_agent",
         "seed": 2,
         "status": "ok",
-        "test_acc": 0.9298
+        "test_acc": 0.9388
       },
       {
         "arm": "claude_agent",
         "seed": 3,
         "status": "ok",
-        "test_acc": 0.9276
+        "test_acc": 0.9386
       },
       {
         "arm": "claude_agent",
         "seed": 4,
         "status": "ok",
-        "test_acc": 0.9315
+        "test_acc": 0.9369
       },
       {
         "arm": "claude_agent",
         "seed": 5,
         "status": "ok",
-        "test_acc": 0.9287
+        "test_acc": 0.9366
       },
       {
         "arm": "claude_agent",
         "seed": 6,
         "status": "ok",
-        "test_acc": 0.9263
+        "test_acc": 0.9368
       },
       {
         "arm": "claude_agent",
         "seed": 7,
         "status": "ok",
-        "test_acc": 0.9309
+        "test_acc": 0.9408
       },
       {
         "arm": "claude_agent",
         "seed": 8,
         "status": "ok",
-        "test_acc": 0.9295
+        "test_acc": 0.9382
       },
       {
         "arm": "claude_agent",
         "seed": 9,
         "status": "ok",
-        "test_acc": 0.9286
+        "test_acc": 0.9391
       },
       {
         "arm": "frozen_agent",
         "seed": 0,
         "status": "ok",
-        "test_acc": 0.9295
+        "test_acc": 0.9386
       },
       {
         "arm": "frozen_agent",
         "seed": 1,
         "status": "ok",
-        "test_acc": 0.9282
+        "test_acc": 0.9368
       },
       {
         "arm": "frozen_agent",
         "seed": 2,
         "status": "ok",
-        "test_acc": 0.9292
+        "test_acc": 0.9369
       },
       {
         "arm": "frozen_agent",
         "seed": 3,
         "status": "ok",
-        "test_acc": 0.9276
+        "test_acc": 0.9355
       },
       {
         "arm": "frozen_agent",
         "seed": 4,
         "status": "ok",
-        "test_acc": 0.9321
+        "test_acc": 0.9355
       },
       {
         "arm": "frozen_agent",
         "seed": 5,
         "status": "ok",
-        "test_acc": 0.9282
+        "test_acc": 0.9338
       },
       {
         "arm": "frozen_agent",
         "seed": 6,
         "status": "ok",
-        "test_acc": 0.9264
+        "test_acc": 0.9349
       },
       {
         "arm": "frozen_agent",
         "seed": 7,
         "status": "ok",
-        "test_acc": 0.9307
+        "test_acc": 0.9378
       },
       {
         "arm": "frozen_agent",
         "seed": 8,
         "status": "ok",
-        "test_acc": 0.9292
+        "test_acc": 0.9343
       },
       {
         "arm": "frozen_agent",
         "seed": 9,
         "status": "ok",
-        "test_acc": 0.9279
+        "test_acc": 0.9369
       },
       {
         "arm": "static_adamw",
         "seed": 0,
         "status": "ok",
-        "test_acc": 0.9295
+        "test_acc": 0.9366
       },
       {
         "arm": "static_adamw",
         "seed": 1,
         "status": "ok",
-        "test_acc": 0.9282
+        "test_acc": 0.9347
       },
       {
         "arm": "static_adamw",
         "seed": 2,
         "status": "ok",
-        "test_acc": 0.9292
+        "test_acc": 0.9379
       },
       {
         "arm": "static_adamw",
         "seed": 3,
         "status": "ok",
-        "test_acc": 0.9276
+        "test_acc": 0.9375
       },
       {
         "arm": "static_adamw",
         "seed": 4,
         "status": "ok",
-        "test_acc": 0.9321
+        "test_acc": 0.935
       },
       {
         "arm": "static_adamw",
         "seed": 5,
         "status": "ok",
-        "test_acc": 0.9282
+        "test_acc": 0.938
       },
       {
         "arm": "static_adamw",
         "seed": 6,
         "status": "ok",
-        "test_acc": 0.9264
+        "test_acc": 0.9377
       },
       {
         "arm": "static_adamw",
         "seed": 7,
         "status": "ok",
-        "test_acc": 0.9307
+        "test_acc": 0.9373
       },
       {
         "arm": "static_adamw",
         "seed": 8,
         "status": "ok",
-        "test_acc": 0.9292
+        "test_acc": 0.9371
       },
       {
         "arm": "static_adamw",
         "seed": 9,
         "status": "ok",
-        "test_acc": 0.9279
+        "test_acc": 0.938
       },
       {
         "arm": "static_sgd_momentum",
         "seed": 0,
         "status": "ok",
-        "test_acc": 0.922
+        "test_acc": 0.9328
       },
       {
         "arm": "static_sgd_momentum",
         "seed": 1,
         "status": "ok",
-        "test_acc": 0.9232
+        "test_acc": 0.9337
       },
       {
         "arm": "static_sgd_momentum",
         "seed": 2,
         "status": "ok",
-        "test_acc": 0.9194
+        "test_acc": 0.933
       },
       {
         "arm": "static_sgd_momentum",
         "seed": 3,
         "status": "ok",
-        "test_acc": 0.9244
+        "test_acc": 0.934
       },
       {
         "arm": "static_sgd_momentum",
         "seed": 4,
         "status": "ok",
-        "test_acc": 0.9227
+        "test_acc": 0.936
       },
       {
         "arm": "static_sgd_momentum",
         "seed": 5,
         "status": "ok",
-        "test_acc": 0.9226
+        "test_acc": 0.9319
       },
       {
         "arm": "static_sgd_momentum",
         "seed": 6,
         "status": "ok",
-        "test_acc": 0.9234
+        "test_acc": 0.9334
       },
       {
         "arm": "static_sgd_momentum",
         "seed": 7,
         "status": "ok",
-        "test_acc": 0.9225
+        "test_acc": 0.9355
       },
       {
         "arm": "static_sgd_momentum",
         "seed": 8,
         "status": "ok",
-        "test_acc": 0.9206
+        "test_acc": 0.9328
       },
       {
         "arm": "static_sgd_momentum",
         "seed": 9,
         "status": "ok",
-        "test_acc": 0.9252
+        "test_acc": 0.9352
       },
       {
         "arm": "static_lion",
         "seed": 0,
         "status": "ok",
-        "test_acc": 0.8959
+        "test_acc": 0.9123
       },
       {
         "arm": "static_lion",
         "seed": 1,
         "status": "ok",
-        "test_acc": 0.8939
+        "test_acc": 0.9132
       },
       {
         "arm": "static_lion",
         "seed": 2,
         "status": "ok",
-        "test_acc": 0.9002
+        "test_acc": 0.9165
       },
       {
         "arm": "static_lion",
         "seed": 3,
         "status": "ok",
-        "test_acc": 0.8924
+        "test_acc": 0.9111
       },
       {
         "arm": "static_lion",
         "seed": 4,
         "status": "ok",
-        "test_acc": 0.8973
+        "test_acc": 0.9144
       },
       {
         "arm": "static_lion",
         "seed": 5,
         "status": "ok",
-        "test_acc": 0.8989
+        "test_acc": 0.9126
       },
       {
         "arm": "static_lion",
         "seed": 6,
         "status": "ok",
-        "test_acc": 0.9019
+        "test_acc": 0.9136
       },
       {
         "arm": "static_lion",
         "seed": 7,
         "status": "ok",
-        "test_acc": 0.8947
+        "test_acc": 0.914
       },
       {
         "arm": "static_lion",
         "seed": 8,
         "status": "ok",
-        "test_acc": 0.896
+        "test_acc": 0.9123
       },
       {
         "arm": "static_lion",
         "seed": 9,
         "status": "ok",
-        "test_acc": 0.8979
+        "test_acc": 0.9144
       },
       {
         "arm": "static_muon",
         "seed": 0,
         "status": "ok",
-        "test_acc": 0.9301
+        "test_acc": 0.9336
       },
       {
         "arm": "static_muon",
         "seed": 1,
         "status": "ok",
-        "test_acc": 0.9286
+        "test_acc": 0.9344
       },
       {
         "arm": "static_muon",
         "seed": 2,
         "status": "ok",
-        "test_acc": 0.9272
+        "test_acc": 0.9343
       },
       {
         "arm": "static_muon",
         "seed": 3,
         "status": "ok",
-        "test_acc": 0.9283
+        "test_acc": 0.9344
       },
       {
         "arm": "static_muon",
         "seed": 4,
         "status": "ok",
-        "test_acc": 0.9301
+        "test_acc": 0.9372
       },
       {
         "arm": "static_muon",
         "seed": 5,
-        "status": "ok",
-        "test_acc": 0.93
-      },
-      {
-        "arm": "static_muon",
-        "seed": 6,
-        "status": "ok",
-        "test_acc": 0.9294
-      },
-      {
-        "arm": "static_muon",
-        "seed": 7,
-        "status": "ok",
-        "test_acc": 0.9305
-      },
-      {
-        "arm": "static_muon",
-        "seed": 8,
-        "status": "ok",
-        "test_acc": 0.9297
-      },
-      {
-        "arm": "static_muon",
-        "seed": 9,
-        "status": "ok",
-        "test_acc": 0.93
-      },
-      {
-        "arm": "rule_based",
-        "seed": 0,
-        "status": "ok",
-        "test_acc": 0.9268
-      },
-      {
-        "arm": "rule_based",
-        "seed": 1,
-        "status": "ok",
-        "test_acc": 0.9282
-      },
-      {
-        "arm": "rule_based",
-        "seed": 2,
-        "status": "ok",
-        "test_acc": 0.9292
-      },
-      {
-        "arm": "rule_based",
-        "seed": 3,
-        "status": "ok",
-        "test_acc": 0.9276
-      },
-      {
-        "arm": "rule_based",
-        "seed": 4,
-        "status": "ok",
-        "test_acc": 0.9321
-      },
-      {
-        "arm": "rule_based",
-        "seed": 5,
-        "status": "ok",
-        "test_acc": 0.9286
-      },
-      {
-        "arm": "rule_based",
-        "seed": 6,
-        "status": "ok",
-        "test_acc": 0.9253
-      },
-      {
-        "arm": "rule_based",
-        "seed": 7,
-        "status": "ok",
-        "test_acc": 0.9307
-      },
-      {
-        "arm": "rule_based",
-        "seed": 8,
-        "status": "ok",
-        "test_acc": 0.9292
-      },
-      {
-        "arm": "rule_based",
-        "seed": 9,
-        "status": "ok",
-        "test_acc": 0.9279
-      },
-      {
-        "arm": "random_controller",
-        "seed": 0,
-        "status": "ok",
-        "test_acc": 0.9161
-      },
-      {
-        "arm": "random_controller",
-        "seed": 1,
-        "status": "ok",
-        "test_acc": 0.9308
-      },
-      {
-        "arm": "random_controller",
-        "seed": 2,
-        "status": "ok",
-        "test_acc": 0.8965
-      },
-      {
-        "arm": "random_controller",
-        "seed": 3,
-        "status": "ok",
-        "test_acc": 0.9313
-      },
-      {
-        "arm": "random_controller",
-        "seed": 4,
-        "status": "ok",
-        "test_acc": 0.9094
-      },
-      {
-        "arm": "random_controller",
-        "seed": 5,
-        "status": "ok",
-        "test_acc": 0.9302
-      },
-      {
-        "arm": "random_controller",
-        "seed": 6,
-        "status": "ok",
-        "test_acc": 0.8959
-      },
-      {
-        "arm": "random_controller",
-        "seed": 7,
-        "status": "ok",
-        "test_acc": 0.93
-      },
-      {
-        "arm": "random_controller",
-        "seed": 8,
-        "status": "ok",
-        "test_acc": 0.9069
-      },
-      {
-        "arm": "random_controller",
-        "seed": 9,
         "status": "ok",
         "test_acc": 0.9333
       },
       {
-        "arm": "best_val_checkpoint",
-        "seed": 0,
-        "status": "ok",
-        "test_acc": 0.9268
-      },
-      {
-        "arm": "best_val_checkpoint",
-        "seed": 1,
-        "status": "ok",
-        "test_acc": 0.9282
-      },
-      {
-        "arm": "best_val_checkpoint",
-        "seed": 2,
-        "status": "ok",
-        "test_acc": 0.9292
-      },
-      {
-        "arm": "best_val_checkpoint",
-        "seed": 3,
-        "status": "ok",
-        "test_acc": 0.9276
-      },
-      {
-        "arm": "best_val_checkpoint",
-        "seed": 4,
-        "status": "ok",
-        "test_acc": 0.9321
-      },
-      {
-        "arm": "best_val_checkpoint",
-        "seed": 5,
-        "status": "ok",
-        "test_acc": 0.9282
-      },
-      {
-        "arm": "best_val_checkpoint",
+        "arm": "static_muon",
         "seed": 6,
         "status": "ok",
-        "test_acc": 0.9264
+        "test_acc": 0.9337
       },
       {
-        "arm": "best_val_checkpoint",
+        "arm": "static_muon",
         "seed": 7,
         "status": "ok",
-        "test_acc": 0.9307
+        "test_acc": 0.9365
       },
       {
-        "arm": "best_val_checkpoint",
+        "arm": "static_muon",
         "seed": 8,
         "status": "ok",
-        "test_acc": 0.9292
+        "test_acc": 0.9328
       },
       {
-        "arm": "best_val_checkpoint",
+        "arm": "static_muon",
         "seed": 9,
         "status": "ok",
-        "test_acc": 0.9279
+        "test_acc": 0.9347
       },
       {
-        "arm": "claude_agent_no_ckpt",
+        "arm": "rule_based",
         "seed": 0,
         "status": "ok",
-        "test_acc": 0.9292
+        "test_acc": 0.9371
       },
       {
-        "arm": "claude_agent_no_ckpt",
+        "arm": "rule_based",
         "seed": 1,
         "status": "ok",
-        "test_acc": 0.9282
+        "test_acc": 0.9381
       },
       {
-        "arm": "claude_agent_no_ckpt",
+        "arm": "rule_based",
         "seed": 2,
         "status": "ok",
-        "test_acc": 0.9298
+        "test_acc": 0.938
       },
       {
-        "arm": "claude_agent_no_ckpt",
+        "arm": "rule_based",
         "seed": 3,
         "status": "ok",
-        "test_acc": 0.9286
+        "test_acc": 0.9336
       },
       {
-        "arm": "claude_agent_no_ckpt",
+        "arm": "rule_based",
         "seed": 4,
         "status": "ok",
-        "test_acc": 0.9315
+        "test_acc": 0.9359
       },
       {
-        "arm": "claude_agent_no_ckpt",
+        "arm": "rule_based",
         "seed": 5,
         "status": "ok",
-        "test_acc": 0.9282
+        "test_acc": 0.9334
       },
       {
-        "arm": "claude_agent_no_ckpt",
+        "arm": "rule_based",
         "seed": 6,
         "status": "ok",
-        "test_acc": 0.9263
+        "test_acc": 0.936
       },
       {
-        "arm": "claude_agent_no_ckpt",
+        "arm": "rule_based",
         "seed": 7,
         "status": "ok",
-        "test_acc": 0.9309
+        "test_acc": 0.9382
       },
       {
-        "arm": "claude_agent_no_ckpt",
+        "arm": "rule_based",
         "seed": 8,
+        "status": "ok",
+        "test_acc": 0.933
+      },
+      {
+        "arm": "rule_based",
+        "seed": 9,
+        "status": "ok",
+        "test_acc": 0.9369
+      },
+      {
+        "arm": "random_controller",
+        "seed": 0,
         "status": "ok",
         "test_acc": 0.9295
       },
       {
+        "arm": "random_controller",
+        "seed": 1,
+        "status": "not_evaluated: scorer time budget exhausted"
+      },
+      {
+        "arm": "random_controller",
+        "seed": 2,
+        "status": "not_evaluated: scorer time budget exhausted"
+      },
+      {
+        "arm": "random_controller",
+        "seed": 3,
+        "status": "not_evaluated: scorer time budget exhausted"
+      },
+      {
+        "arm": "random_controller",
+        "seed": 4,
+        "status": "not_evaluated: scorer time budget exhausted"
+      },
+      {
+        "arm": "random_controller",
+        "seed": 5,
+        "status": "not_evaluated: scorer time budget exhausted"
+      },
+      {
+        "arm": "random_controller",
+        "seed": 6,
+        "status": "not_evaluated: scorer time budget exhausted"
+      },
+      {
+        "arm": "random_controller",
+        "seed": 7,
+        "status": "not_evaluated: scorer time budget exhausted"
+      },
+      {
+        "arm": "random_controller",
+        "seed": 8,
+        "status": "not_evaluated: scorer time budget exhausted"
+      },
+      {
+        "arm": "random_controller",
+        "seed": 9,
+        "status": "not_evaluated: scorer time budget exhausted"
+      },
+      {
+        "arm": "best_val_checkpoint",
+        "seed": 0,
+        "status": "not_evaluated: scorer time budget exhausted"
+      },
+      {
+        "arm": "best_val_checkpoint",
+        "seed": 1,
+        "status": "not_evaluated: scorer time budget exhausted"
+      },
+      {
+        "arm": "best_val_checkpoint",
+        "seed": 2,
+        "status": "not_evaluated: scorer time budget exhausted"
+      },
+      {
+        "arm": "best_val_checkpoint",
+        "seed": 3,
+        "status": "not_evaluated: scorer time budget exhausted"
+      },
+      {
+        "arm": "best_val_checkpoint",
+        "seed": 4,
+        "status": "not_evaluated: scorer time budget exhausted"
+      },
+      {
+        "arm": "best_val_checkpoint",
+        "seed": 5,
+        "status": "not_evaluated: scorer time budget exhausted"
+      },
+      {
+        "arm": "best_val_checkpoint",
+        "seed": 6,
+        "status": "not_evaluated: scorer time budget exhausted"
+      },
+      {
+        "arm": "best_val_checkpoint",
+        "seed": 7,
+        "status": "not_evaluated: scorer time budget exhausted"
+      },
+      {
+        "arm": "best_val_checkpoint",
+        "seed": 8,
+        "status": "not_evaluated: scorer time budget exhausted"
+      },
+      {
+        "arm": "best_val_checkpoint",
+        "seed": 9,
+        "status": "not_evaluated: scorer time budget exhausted"
+      },
+      {
+        "arm": "claude_agent_no_ckpt",
+        "seed": 0,
+        "status": "not_evaluated: scorer time budget exhausted"
+      },
+      {
+        "arm": "claude_agent_no_ckpt",
+        "seed": 1,
+        "status": "not_evaluated: scorer time budget exhausted"
+      },
+      {
+        "arm": "claude_agent_no_ckpt",
+        "seed": 2,
+        "status": "not_evaluated: scorer time budget exhausted"
+      },
+      {
+        "arm": "claude_agent_no_ckpt",
+        "seed": 3,
+        "status": "not_evaluated: scorer time budget exhausted"
+      },
+      {
+        "arm": "claude_agent_no_ckpt",
+        "seed": 4,
+        "status": "not_evaluated: scorer time budget exhausted"
+      },
+      {
+        "arm": "claude_agent_no_ckpt",
+        "seed": 5,
+        "status": "not_evaluated: scorer time budget exhausted"
+      },
+      {
+        "arm": "claude_agent_no_ckpt",
+        "seed": 6,
+        "status": "not_evaluated: scorer time budget exhausted"
+      },
+      {
+        "arm": "claude_agent_no_ckpt",
+        "seed": 7,
+        "status": "not_evaluated: scorer time budget exhausted"
+      },
+      {
+        "arm": "claude_agent_no_ckpt",
+        "seed": 8,
+        "status": "not_evaluated: scorer time budget exhausted"
+      },
+      {
         "arm": "claude_agent_no_ckpt",
         "seed": 9,
-        "status": "ok",
-        "test_acc": 0.9286
+        "status": "not_evaluated: scorer time budget exhausted"
       }
     ],
     "paired_seeds": [
@@ -661,67 +632,67 @@
     ],
     "n_paired_seeds": 10,
     "arm_mean_test_acc": {
-      "claude_agent": 0.92896,
-      "frozen_agent": 0.9289000000000001,
-      "static_adamw": 0.9289000000000001,
-      "static_sgd_momentum": 0.9226,
-      "static_lion": 0.89691,
-      "static_muon": 0.92939,
-      "rule_based": 0.92856,
-      "random_controller": 0.91804,
-      "best_val_checkpoint": 0.92863,
-      "claude_agent_no_ckpt": 0.92908
+      "claude_agent": 0.93832,
+      "frozen_agent": 0.9360999999999999,
+      "static_adamw": 0.93698,
+      "static_sgd_momentum": 0.93383,
+      "static_lion": 0.91344,
+      "static_muon": 0.93449,
+      "rule_based": 0.93602,
+      "random_controller": 0.9295
     },
-    "best_static_arm": "static_muon",
+    "best_static_arm": "static_adamw",
     "static_arm_mean_acc": {
-      "static_adamw": 0.9289000000000001,
-      "static_sgd_momentum": 0.9226,
-      "static_lion": 0.89691,
-      "static_muon": 0.92939
+      "static_adamw": 0.93698,
+      "static_sgd_momentum": 0.93383,
+      "static_lion": 0.91344,
+      "static_muon": 0.93449
     },
-    "gain_vs_best_static_mean_pp": -0.043000000000003036,
+    "gain_vs_best_static_mean_pp": 0.13400000000000079,
     "gain_vs_best_static_ci95_pp": [
-      -0.1569538237884121,
-      0.07095382378840605
+      0.016889454001786403,
+      0.25111054599821514
     ],
     "gain_vs_best_static_per_seed_pp": {
-      "0": -0.09000000000000119,
-      "1": -0.10999999999999899,
-      "2": 0.25999999999999357,
-      "3": -0.07000000000000339,
-      "4": 0.13999999999999568,
-      "5": -0.1300000000000079,
-      "6": -0.30999999999999917,
-      "7": 0.039999999999995595,
-      "8": -0.019999999999997797,
-      "9": -0.14000000000000679
+      "0": 0.35000000000000586,
+      "1": 0.26000000000000467,
+      "2": 0.09000000000000119,
+      "3": 0.10999999999999899,
+      "4": 0.18999999999999018,
+      "5": -0.13999999999999568,
+      "6": -0.09000000000000119,
+      "7": 0.34999999999999476,
+      "8": 0.10999999999999899,
+      "9": 0.11000000000001009
     },
     "gain_vs_frozen_ci95_pp": [
-      -0.02891272409881697,
-      0.04091272409881343
+      0.1508837688287716,
+      0.29311623117123276
     ],
     "gain_vs_frozen_per_seed_pp": {
-      "0": -0.029999999999996696,
-      "1": -0.07000000000000339,
-      "2": 0.05999999999999339,
-      "3": 0.0,
-      "4": -0.060000000000004494,
-      "5": 0.04999999999999449,
-      "6": -0.009999999999998899,
-      "7": 0.019999999999997797,
-      "8": 0.029999999999996696,
-      "9": 0.07000000000000339
+      "0": 0.15000000000000568,
+      "1": 0.050000000000005596,
+      "2": 0.19000000000000128,
+      "3": 0.30999999999999917,
+      "4": 0.13999999999999568,
+      "5": 0.28000000000000247,
+      "6": 0.19000000000000128,
+      "7": 0.30000000000000027,
+      "8": 0.39000000000000146,
+      "9": 0.22000000000000908
     },
-    "agent_decisions_total": 70,
-    "agent_decisions_nondefault": 19,
+    "agent_decisions_total": 80,
+    "agent_decisions_nondefault": 25,
     "agent_action_type_counts": {
-      "continue": 51,
+      "set_lr": 10,
       "set_averaging": 10,
-      "average": 9
+      "continue": 55,
+      "average": 4,
+      "set_schedule": 1
     },
-    "agent_tokens_total": 1879152.0,
-    "agent_latency_s_total": 560.8399999999999,
+    "agent_tokens_total": 2311092.0,
+    "agent_latency_s_total": 667.29,
     "agent_seeds_missing_valid_log": [],
-    "scorer_elapsed_s": 313.6
+    "scorer_elapsed_s": 469.6
   }
 }

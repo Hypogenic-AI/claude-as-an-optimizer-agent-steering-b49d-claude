@@ -1,7 +1,7 @@
 """Shared CIFAR-10 model (airbench-style CNN) used by every arm.
 
 build_model()      -> untrained network (fp32, 10 outputs); no data access.
-predict_logits()   -> logits [N,10] from raw uint8 NHWC images, with flip TTA.
+predict_logits()   -> logits [N,10] from raw uint8 NHWC images, with 4-view TTA (identity, hflip, 1px-shifted identity, 1px-shifted hflip).
 """
 import torch
 from torch import nn
@@ -68,8 +68,26 @@ def preprocess(images: torch.Tensor, dtype=torch.float32) -> torch.Tensor:
     return ((x - mean) / std).permute(0, 3, 1, 2).contiguous()
 
 
+def _translate(x, dy, dx):
+    """Shift NCHW batch by (dy, dx) pixels (|d| <= 1) with reflect padding; deterministic."""
+    xp = F.pad(x, (1, 1, 1, 1), mode="reflect")
+    h, w = x.shape[-2:]
+    return xp[:, :, 1 - dy:1 - dy + h, 1 - dx:1 - dx + w]
+
+
 def predict_logits(model: "torch.nn.Module", images: "torch.Tensor") -> "torch.Tensor":
-    """Return class logits [N,10] for raw uint8 NHWC CIFAR-10 images (horizontal-flip TTA)."""
+    """Return class logits [N,10] for raw uint8 NHWC CIFAR-10 images.
+
+    v5 4-view TTA, equal weights: identity, horizontal flip, identity shifted by (-1,-1), and the horizontal flip
+    shifted by (+1,+1); 1px shifts use reflect padding. (v3: flip-only, 2 views; v4: 6 views.) Views are run one at a
+    time (peak memory as for a single view) and averaged. Deterministic, works on CPU and CUDA, any 1 <= N <= 1000.
+    Same function for every arm and for all in-harness validation.
+    """
     dtype = next(model.parameters()).dtype
     x = preprocess(images, dtype)
-    return (0.5 * (model(x) + model(x.flip(-1)))).float()
+    xf = x.flip(-1)
+    out = model(x).float()
+    out = out + model(xf).float()
+    out = out + model(_translate(x, -1, -1)).float()
+    out = out + model(_translate(xf, 1, 1)).float()
+    return out / 4
