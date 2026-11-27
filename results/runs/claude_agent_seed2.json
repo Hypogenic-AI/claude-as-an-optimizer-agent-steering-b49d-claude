@@ -3,7 +3,7 @@
  "seed": 2,
  "checkpoint": "results/ckpt/claude_agent_seed2.pt",
  "compute_used": 675000,
- "val_acc": 0.9235999584197998,
+ "val_acc": 0.9239999651908875,
  "history": [
   {
    "compute": 45000,
@@ -233,7 +233,10 @@
   },
   {
    "compute": 202500,
-   "type": "continue"
+   "type": "set_averaging",
+   "mode": "ema",
+   "every": 1,
+   "decay": 0.99
   },
   {
    "compute": 303500,
@@ -252,6 +255,6 @@
    "type": "continue"
   }
  ],
- "created": 1795796911.3427446,
+ "created": 1795798978.302489,
  "decision_log": "results/agent_logs/claude_agent_seed2.jsonl"
 }

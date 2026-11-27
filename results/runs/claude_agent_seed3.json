@@ -233,7 +233,10 @@
   },
   {
    "compute": 202500,
-   "type": "continue"
+   "type": "set_averaging",
+   "mode": "ema",
+   "every": 1,
+   "decay": 0.99
   },
   {
    "compute": 303500,
@@ -252,6 +255,6 @@
    "type": "continue"
   }
  ],
- "created": 1795796916.4466972,
+ "created": 1795798975.2167883,
  "decision_log": "results/agent_logs/claude_agent_seed3.jsonl"
 }

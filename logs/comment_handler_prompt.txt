@@ -1,0 +1,218 @@
+You are working on an existing research project. The user has provided feedback and directions below.
+
+
+═══════════════════════════════════════════════════════════════════════════════════════════════
+                              USER FEEDBACK / DIRECTIONS
+═══════════════════════════════════════════════════════════════════════════════════════════════
+
+# AutoResearch Proposal
+
+## Target
+Experiment-stage modification only.
+
+## Previous attempts from this node
+None. This is attempt_1 from parent node `44aa3bd`, and the attempt history is empty. The cross-run whiteboard has no active tips.
+
+Relevant state of the parent node (public score and REPORT.md):
+- In the main study, `claude_agent` chose `continue` at **70/70** decisions and requested **0 probes**. Its final models are bit-identical to `frozen_agent` and `static_adamw` (test 0.9288).
+- `static_muon` is the strongest static arm (0.9296).
+- Resulting scores: `agent_nondefault_action_fraction` = 0.0, `gain_vs_frozen_agent_pp` = 0.0, `gain_vs_best_static_ci_low_pp` = −0.237. The bottleneck is `agent_test_accuracy`.
+- Two prompt versions (v1 and v2) produced the same inert behaviour. Claude's stated reason was that the only tools it had for a tuned run were LR, WD or optimizer changes, and those can only be tested with ≤40-step probes that have short-horizon bias. The coarse checkpoint `average` action was not useful either: checkpoints exist only at 15% intervals, and averaging a 15%-old snapshot with the end of a decayed-to-zero run hurts.
+- The agent is not incapable. It intervened correctly from untuned starts (D2b: +0.98 pp over frozen). On the tuned start, the action space simply contains no intervention that is low-risk and verifiable from evidence.
+
+## Proposed modification
+**Add an in-run weight-averaging control to the harness: an agent-controlled EMA or tail-SWA of the main-line weights, with a cheap way to check it on validation. Expose it to the agent as a new action, a new probe and a new final-selection option. Then regenerate all scored arms.**
+
+This is a real practitioner lever that matches the research question ("average checkpoints" as an in-run action). Averaging costs no forward+backward training compute; only the BN recompute is charged. It also leaves the main-line trajectory unchanged, so any paired gain over `frozen_agent` comes purely from the agent's decision. Today the agent cannot see or test this lever.
+
+### 1. `src/harness.py`
+- **Shadow averaging state on `Trainer`.** Add `self.avg = None`. When it is enabled, `Trainer.step()` updates it after each optimizer step under `torch.no_grad()`, on floating-point params and buffers in fp32:
+  - **EMA mode:** `avg = d*avg + (1-d)*w`, with decay `d` chosen by the agent. The allowed range is 0.9–0.999, with default 0.99. Optionally update every `every` steps, default 1.
+  - **Tail-uniform (SWA) mode:** a running uniform mean of the weights, taken every `every` steps, default 5.
+  - This update must not alter the RNG, the data stream or the main-line weights. The paired-seed trajectory must stay bit-identical to frozen until the final selection.
+- **New action `set_averaging`.** Formats:
+  - `{"type":"set_averaging","mode":"ema"|"swa"|"off","decay":<float>,"every":<int>}`
+  - Optionally combined with `"end_frac"`, so the agent can reserve the 5,000 examples needed for BN recompute in the same action.
+  - Behaviour: starting averaging initialises `avg` from the current weights, `"off"` clears it, and the action is recorded in `events`. It is a non-default action, because the frozen arm would not take it.
+  - Also handle the shadow on rollback and branch: either reset `avg` or document that it persists. Resetting is simplest.
+- **New probe `averaging_eval`.** It builds a model from `avg`, runs `recompute_bn` (charged 5,000, same as `average_eval`) and returns val acc/loss next to the current model's val acc/loss. Reuse the `averaged_model` / `recompute_bn` code path.
+- **New final option `{"final":"averaging"}` in `finalize`.** It loads `avg`, recomputes BN (needs ≥5,000 remaining) and saves the result as the final model. If budget or state is missing, it falls back to `current` and writes a note, as `average` already does.
+- **Cheap free diagnostic.** Add the current running-average val acc (no BN recompute, running stats copied from the live model) to the decision-point report, clearly labelled *"approximate, BN not recomputed"*. This lets the agent watch the average without spending probe budget. Validation eval is free for all arms under the existing accounting. If this approximation turns out to be badly biased, keep only the charged probe.
+- Keep every `compute_used ≤ 675,000` assertion. BN recompute charges stay exactly as they are now.
+
+### 2. `src/run_arms.py`
+- **`SYSTEM` / `PROBE_HELP` / `FINAL_HELP`.** Document the new action, probe and final option neutrally, with exact semantics:
+  - averaging costs 0 training compute;
+  - evaluating or finalising it costs 5,000 for BN recompute;
+  - finalising needs `end_frac` ≤ ~0.992, i.e. at least 5,000 examples left;
+  - EMA decay sets an averaging horizon of about 1/(1−d) steps; the run has 1,350 steps.
+- Keep the sentence that `continue` is correct when evidence does not favour a change. Do **not** instruct the agent to use averaging; the decision has to stay Claude's. The report must show the evidence: the approximate running-average val acc and the result of any `averaging_eval` probe.
+- **`random_controller` and `rule_based`.** Add `set_averaging` to the random action space so the "same action space" claim still holds. Leave `rule_based` unchanged, and document that.
+- **`claude_agent_no_ckpt`.** Averaging is not checkpoint access, so keep it available. State this choice in REPORT.md.
+- **`frozen_agent` stays exactly default.** It never enables averaging and its final is `current`. This keeps the scorer's definition of `is_default` correct; the existing `is_default` logic already handles a non-`continue` type.
+- **Diagnostic arm, not in the scored manifest.** Run `frozen_swa_diag` / `frozen_ema_diag`, a fixed rule that enables EMA (d=0.99) at 75% and finalises on it, on the same seeds. Write it to `results/diagnostics/`. It separates "the tool helps" from "Claude's decision helps" in the write-up. Do **not** add it to `results/cifar10_runs.json`.
+
+### 3. Execution (DSI Slurm only)
+- Read `.claude/skills/dsi-slurm-native/SKILL.md` and follow it. All training, evaluation, smoke tests and checkpoint verification run inside `sbatch` jobs, with logs and `job.json` under `dsi-slurm-artifacts/<JOB_ID>/`. The login node is for editing, submission, monitoring and report writing only.
+- Run a small smoke job first: one seed, for example the tuning seed 1000 written to a scratch results dir, `claude_agent` plus `frozen_agent` only. It must show three things:
+  - the new action and probe parse and apply;
+  - frozen stays bit-identical to `static_adamw`;
+  - compute stays ≤ budget.
+- Then regenerate **all** scored arms for seeds 0–9 with the existing `scripts/slurm/seeds.sbatch` array (one GPU per seed). Checkpoints must come from this run, so stale `results/ckpt/*.pt` files must be replaced.
+- The tuning sweep can be re-run cheaply with `tune.sbatch` to keep everything current-run. The tuned LRs should reproduce exactly because training is deterministic.
+- Then run `verify.sbatch` and `collect.py` (inside Slurm, or on the login node only if `collect.py` is pure JSON aggregation with no model evaluation).
+- D2 re-runs are optional and not scored. Skip them if time is short, and say so in REPORT.md.
+- If DSI Slurm access or `claude` on compute nodes is unavailable, stop and report the blocker. Do not switch backends.
+
+## Keep fixed
+- Do not rerun resource finding.
+- Do not modify scoring/interface.md.
+- Do not read or modify hidden scoring files.
+- Keep the research question fixed.
+- Keep these unchanged: the budget (675,000), batch size, model architecture and `src/cifar_model.py` interface, the data split (seed 12345), the paired seeds 0–9, the static LR grids, the selection rule (best val on seed 1000), the decision fractions, `MAX_PROBES`, the Claude model and command, the agent starting recipe (tuned AdamW 4e-3), and the frozen-agent definition.
+- Never load the test split. All averaging decisions use the 5k validation split.
+
+## Expected artifacts to update
+- `src/harness.py`: averaging state, the `set_averaging` action, the `averaging_eval` probe, the `final: averaging` option, and the report line.
+- `src/run_arms.py`: prompt text, random-controller action space, the diagnostic arm, and logging.
+- `src/collect.py`: per-action-type counts that include `set_averaging`, the diagnostic arm table, and the averaging-on vs averaging-off analysis.
+- Regenerated `results/cifar10_runs.json`, `results/ckpt/*.pt` (all 100), `results/agent_logs/*.jsonl`, `results/runs/*.json`, `results/analysis.json`, `results/tuning/*` (if re-run), and the new `results/diagnostics/`.
+- Archive the current v2 logs to `results/v2_previous/` before overwriting, the same way v1 was archived.
+- `planning.md`: add a v3 section that pre-registers this change before results are seen.
+- `REPORT.md`: v3 results; the decomposition of tool vs decision via the diagnostic arm; an honest null if Claude declines the tool or averaging does not help.
+- Figures as regenerated.
+
+## Success expectation
+Public properties expected to move:
+- **`agent_nondefault_action_fraction`** (currently 0.0, target 0.2). If Claude finds that averaging helps on validation, a typical policy is `set_averaging` (with `end_frac`) at one mid/late decision and `final: averaging` at the end. That is 2 of 7 logged decisions, about 0.29 per seed. This is the most likely property to change.
+- **`gain_vs_frozen_agent_pp`** (currently 0.0, target 0.15). The main line is identical to frozen, so the paired gain equals the averaging benefit on held-out data. EMA/SWA over the late decay phase of short CIFAR runs typically gives about +0.1–0.4 pp. Losses are limited because the agent can check the average on validation and keep `current` if the average is worse.
+- **`gain_vs_best_static_ci_low_pp`** (currently −0.24) and **`agent_test_accuracy`** (currently 0.9288). These should rise by the same averaging gain. Closing the remaining ~0.1 pp gap to `static_muon` with a positive CI lower bound is uncertain, as is reaching the 0.94 accuracy target, which is probably out of reach with this change alone.
+
+If averaging gives no validation benefit and Claude correctly declines it, the scores stay flat. That is still a clean, informative result, and the diagnostic arm documents it.
+
+
+
+════════════════════════════════════════════════════════════════════════════════
+COMPUTE BACKEND: dsi-slurm-native
+════════════════════════════════════════════════════════════════════════════════
+
+NeuriCo is running directly on the DSI cluster (login or head node). This
+workspace is on the cluster's shared filesystem, so Slurm jobs can read and
+write it in place. There is no remote workspace, no SSH hop, and no rsync.
+
+Use the `.claude/skills/dsi-slurm-native/` skill for any training, evaluation,
+or batch execution. Before writing or submitting Slurm jobs, read
+`.claude/skills/dsi-slurm-native/SKILL.md` and follow its guidance.
+
+This machine is a shared login node: do not run training, evaluation, model
+selection, benchmarking, scored-output generation, smoke tests, or
+result-changing validation here. Local commands may inspect files, edit code,
+prepare scripts, package inputs, and verify results that jobs wrote.
+
+DSI Slurm (`sbatch`, `srun`, `salloc`, run directly here) is the only allowed
+compute surface for experiment workload.
+
+When using this backend:
+
+1. Submit jobs with the workspace root as the working directory
+   (`sbatch --chdir="$PWD"`), so outputs land at the same relative paths.
+2. Run the skill's setup/discovery checks before the first submission.
+   Surface missing account, partition, module, storage, or GPU details in the
+   final report instead of guessing.
+3. Start with a cheap smoke job when possible, then scale to the full run.
+4. Write each job's Slurm logs and `job.json` under
+   `dsi-slurm-artifacts/<JOB_ID>/`. NeuriCo runtime archives that directory
+   into logs after the stage.
+5. Do not leave jobs running when you finish; cancel anything you no longer
+   need with `scancel`.
+6. Do not write important outputs only to node-local scratch; copy them into
+   the workspace before the job ends.
+
+Do not use SSH to `login.ds`, Modal, or any other backend unless the user
+reruns NeuriCo with a different `--compute-backend`.
+
+If `.claude/skills/dsi-slurm-native/SKILL.md` is missing, `sbatch` is unavailable, or required
+details such as account, partition, or GPU type are unavailable, do not switch
+to another backend. Record the missing requirement clearly in
+REPORT.md or the comment-handler summary, mark the experiment as blocked by configuration, and keep any
+local preparatory work reproducible.
+
+
+═══════════════════════════════════════════════════════════════════════════════════════════════
+                              WORKSPACE
+═══════════════════════════════════════════════════════════════════════════════════════════════
+
+Working Directory: /net/spaces/scratch/chenhao/NeuriCo/workspaces/claude-as-an-optimizer-agent-steering-b49d-claude
+Research Title: Claude as an Optimizer Agent: Steering Training from Dynamics and CheckpointsDomain: machine_learning
+═══════════════════════════════════════════════════════════════════════════════════════════════
+                       CROSS-RUN WHITEBOARD (active tips)
+═══════════════════════════════════════════════════════════════════════════════════════════════
+
+Tips carried over from prior AutoResearch attempts (including REJECTED ones)
+that earlier comment handlers thought were worth keeping. These persist across
+attempts. Treat them as hints, not ground truth. If a tip contradicts your
+reasoning or the current scoring rules, ignore it (and you may leave it for
+the next handler to consider).
+
+The `whiteboard` console script (installed on PATH; auto-detects the
+workspace by walking up from cwd) is your only interface to the file.
+Do NOT edit `logs/experiment-autoresearch/whiteboard.json` directly.
+
+  whiteboard view
+
+  whiteboard add-tip \
+      --category insight|design|pitfall|code_pattern|informative \
+      --content "<a short piece of advice for the next handler>" \
+      [--affects file1,file2] \
+      [--author "comment_handler@$(git rev-parse --short HEAD)"]
+
+  whiteboard clear-tip <TIP_ID> \
+      [--author "comment_handler@..."]
+
+Guidelines for you (the comment_handler):
+
+- **Add a tip** during your work if you notice a design or insight that
+  should survive even if your overall attempt is rejected. Keep tips short
+  (a few sentences). Use `informative` for general experiment wisdom that
+  future runs of ANY variety should carry forward; use the others for
+  attempt-specific advice.
+- **Clear a tip** when you actually incorporated its advice into your
+  edits. This is your credit-taking mechanism. You cannot clear tips of
+  category=informative (only the proposer can prune those).
+- Your work still gets scored on the sealed dev set, not on tips.
+
+Current active tips (empty if none):
+
+_(whiteboard has no active tips)_
+
+
+═══════════════════════════════════════════════════════════════════════════════════════════════
+                              INSTRUCTIONS
+═══════════════════════════════════════════════════════════════════════════════════════════════
+
+1. First, review the existing work to understand the current state:
+   - Read REPORT.md, README.md, or planning.md for context
+   - Check src/ for implementation, paper_draft/ for writing
+   - Look at results/ and figures/ for existing outputs
+
+2. Then address the user's feedback. The scope should match what they're asking for:
+   - Could be small fixes, could be major restructuring
+   - Could be new analysis, new writing, or new research directions
+   - Let the user's comments guide the scope of changes
+
+3. During your work, use the whiteboard CLI above to add tips you want to
+   carry forward and clear tips you incorporated.
+
+4. When done, update documentation to reflect what changed.
+
+If the research virtual environment exists (.venv/), activate it.
+If you need new packages, use `uv add --project .` so the
+dependency metadata stays in the dedicated research environment directory.
+
+If .neurico/idea.yaml declares local_resources, those remain binding during
+iterations: staged datasets (datasets/local/) are the mandated data, and any
+function marked required_for_evaluation must keep handling all evaluation.
+Never edit files under code/local/ -- they are fingerprinted at staging and
+the scorer rejects the run if they change.
+
+Start by exploring the workspace, then proceed with the user's directions.

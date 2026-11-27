@@ -18,6 +18,7 @@ BUDGET = 15 * EPOCH                  # 675,000 examples per run
 DECISION_FRACS = [0.15, 0.3, 0.45, 0.6, 0.75, 0.9]   # v2: 6 mid-run decision points (v1 used 4)
 WARMUP = 45 * BS                     # half epoch warmup (examples)
 BN_RECOMPUTE = 5000                  # examples charged for BN-stat recomputation
+AVG_DECAY_RANGE = (0.9, 0.999)       # v3: allowed EMA decay range for the in-run running average
 FAMILIES = ["adamw", "sgd_momentum", "lion", "muon"]
 DEFAULT_WD = {"adamw": 0.05, "sgd_momentum": 5e-4, "lion": 0.5, "muon": 0.0}
 
@@ -190,6 +191,95 @@ class Trainer:
         self._seg_reset()
         self.stopped = False
         self.n_probe = 0
+        # v3: shadow running average of main-line weights (EMA or tail-uniform/SWA); None = off
+        self.avg = None
+        self._avg_cache = None     # (version, BN-recomputed model) from the last averaging_eval probe
+
+    # --- v3: in-run weight averaging (shadow copy; never touches main-line weights, RNG or data stream)
+    @torch.no_grad()
+    def _avg_snapshot(self):
+        return {k: v.detach().float().clone() for k, v in self.model.state_dict().items() if v.is_floating_point()}
+
+    def start_averaging(self, mode, decay=0.99, every=None):
+        if mode not in ("ema", "swa"):
+            self.avg = None; self._avg_cache = None
+            return dict(mode="off")
+        every = int(every) if every is not None else (1 if mode == "ema" else 5)
+        every = max(1, min(every, 100))
+        decay = min(AVG_DECAY_RANGE[1], max(AVG_DECAY_RANGE[0], float(decay))) if mode == "ema" else None
+        self.avg = dict(mode=mode, decay=decay, every=every, start_compute=self.compute, n=1, version=0,
+                        sd=self._avg_snapshot(), hist=[])
+        self._avg_cache = None
+        out = dict(mode=mode, every=every)
+        if mode == "ema":
+            out["decay"] = decay
+        return out
+
+    @torch.no_grad()
+    def _avg_update(self):
+        a = self.avg
+        if (self.compute - a["start_compute"]) // BS % a["every"] != 0:
+            return
+        live = self.model.state_dict()
+        for k, v in a["sd"].items():
+            w = live[k].detach().float()
+            if a["mode"] == "ema":
+                v.mul_(a["decay"]).add_(w, alpha=1 - a["decay"])
+            else:   # uniform running mean over all snapshots since start
+                v.add_(w - v, alpha=1.0 / (a["n"] + 1))
+        a["n"] += 1
+        a["version"] += 1
+
+    def _avg_model(self):
+        """Model with the running-average weights (BN running stats = averaged running stats, NOT recomputed)."""
+        m = copy.deepcopy(self.model)
+        sd = m.state_dict()
+        for k, v in self.avg["sd"].items():
+            sd[k] = v.to(sd[k].dtype)
+        m.load_state_dict(sd)
+        return m
+
+    def avg_eval_approx(self):
+        """Free: val acc/loss of the running average with averaged BN running stats (no recompute). This is exactly the
+        model returned by finalize({'final':'averaging','bn':'averaged'})."""
+        if self.avg is None:
+            return None
+        m = self._avg_model()
+        ev = evaluate(m, self.data)
+        del m
+        return dict(val_acc=round(ev["val_acc"], 4), val_loss=round(ev["val_loss"], 4))
+
+    def avg_info(self):
+        if self.avg is None:
+            return None
+        a = self.avg
+        d = dict(mode=a["mode"], every=a["every"], started_at_compute=a["start_compute"], n_snapshots=a["n"])
+        if a["mode"] == "ema":
+            d.update(decay=a["decay"], horizon_steps=round(a["every"] / (1 - a["decay"])))
+        return d
+
+    def averaging_bn_model(self):
+        """Running-average model with BN stats recomputed (charged BN_RECOMPUTE); cached per average version."""
+        if self._avg_cache is not None and self._avg_cache[0] == self.avg["version"]:
+            return self._avg_cache[1], False
+        m = self._avg_model()
+        self.recompute_bn(m)
+        self._avg_cache = (self.avg["version"], m)
+        return m, True
+
+    def probe_averaging(self):
+        if self.avg is None:
+            return dict(type="averaging_eval", error="averaging is off (use set_averaging first)")
+        cached = self._avg_cache is not None and self._avg_cache[0] == self.avg["version"]
+        if not cached and self.remaining() < BN_RECOMPUTE:
+            return dict(type="averaging_eval", error="no budget for BN recompute (needs 5000 remaining)")
+        c0 = self.compute
+        m, _ = self.averaging_bn_model()
+        ev, cur, ap = evaluate(m, self.data), evaluate(self.model, self.data), self.avg_eval_approx()
+        return dict(type="averaging_eval", **self.avg_info(), compute_charged=self.compute - c0,
+                    averaging_bn_recomputed_val_acc=round(ev["val_acc"], 4), averaging_bn_recomputed_val_loss=round(ev["val_loss"], 4),
+                    averaging_bn_averaged_val_acc=ap["val_acc"], averaging_bn_averaged_val_loss=ap["val_loss"],
+                    current_val_acc=round(cur["val_acc"], 4), current_val_loss=round(cur["val_loss"], 4))
 
     # --- schedule
     def lr_at(self, c):
@@ -230,6 +320,7 @@ class Trainer:
 
     # --- one training step on the main line
     def step(self, model=None, opts=None, stream=None, lr=None, record=True):
+        main = model is None
         model = model or self.model
         opts = opts or self.opts
         stream = stream or self.stream
@@ -254,6 +345,8 @@ class Trainer:
             opt.step()
         model.zero_grad(set_to_none=True)
         self.compute += BS
+        if main and self.avg is not None:
+            self._avg_update()
         if record:
             self.seg["loss"] += loss.item() if (self.compute // BS) % 5 == 0 else 0.0
             if (self.compute // BS) % 5 == 0:
@@ -270,6 +363,10 @@ class Trainer:
                    val_acc=round(ev["val_acc"], 4),
                    grad_norm=round(sum(self.seg["gnorm"]) / max(1, len(self.seg["gnorm"])), 4))
         self.history.append(rec)
+        if self.avg is not None:
+            ap = self.avg_eval_approx()
+            self.avg["hist"].append(dict(compute=self.compute, epoch=rec["epoch"], approx_avg_val_acc=ap["val_acc"],
+                                         approx_avg_val_loss=ap["val_loss"], current_val_acc=rec["val_acc"]))
         self.seg["loss"], self.seg["acc"], self.seg["n"], self.seg["gnorm"] = 0.0, 0.0, 0, []
         return rec
 
@@ -311,6 +408,14 @@ class Trainer:
         for (o, _), sd in zip(self.opts, c["opt"]):
             o.load_state_dict(sd)
         self.seg_start = {n: p.detach().clone() for n, p in self.model.named_parameters()}
+        self._reinit_avg()
+
+    def _reinit_avg(self):
+        """After any action that replaces the main-line weights (rollback/branch/average), restart the running
+        average from the new weights with the same settings."""
+        if self.avg is not None:
+            a = self.avg
+            self.start_averaging(a["mode"], a["decay"] if a["decay"] is not None else 0.99, a["every"])
 
     @torch.no_grad()
     def recompute_bn(self, model):
@@ -405,7 +510,10 @@ class Trainer:
                 return dict(type="continue", note="no budget for average")
             m = self.averaged_model(ids, inc)
             self.model.load_state_dict(m.state_dict()); del m
+            self._reinit_avg()
             applied.update(checkpoints=ids, include_current=inc)
+        if t == "set_averaging":
+            applied.update(self.start_averaging(str(a.get("mode", "ema")).lower(), a.get("decay", 0.99), a.get("every")))
         fam = a.get("optimizer")
         if t in ("switch_optimizer", "branch") and fam in FAMILIES and (fam != self.family or t == "switch_optimizer"):
             wd = float(a.get("wd", DEFAULT_WD[fam]))
@@ -426,7 +534,7 @@ class Trainer:
                         if not (self.family == "muon" and mult != 1.0):
                             g["weight_decay"] = self.wd
                 applied["wd"] = self.wd
-        if t == "set_schedule" or "schedule" in a:
+        if t == "set_schedule" or "schedule" in a or (t == "set_averaging" and "end_frac" in a):
             s = a.get("schedule", a)
             if "shape" in s and s["shape"] in ("linear", "cosine", "constant"):
                 if "lr0" not in applied and "lr" not in applied:
@@ -446,6 +554,21 @@ class Trainer:
     def finalize(self, choice):
         """choice: {'final': 'current'} | {'final': 'ck2'} | {'final': 'average', 'checkpoints': [...], 'include_current': bool}"""
         f = choice.get("final", "current")
+        if f in ("averaging", "running_average"):
+            if self.avg is None:
+                return dict(final="current", note="averaging requested but averaging is off")
+            if str(choice.get("bn", "recompute")).lower() in ("averaged", "average", "ema", "running"):
+                # v3: averaged weights + averaged BN running statistics (no recompute, no compute charged)
+                info = self.avg_info()
+                self.model.load_state_dict(self._avg_model().state_dict())
+                return dict(final="averaging", bn="averaged", **info)
+            cached = self._avg_cache is not None and self._avg_cache[0] == self.avg["version"]
+            if not cached and self.remaining() < BN_RECOMPUTE:
+                return dict(final="current", note="averaging not possible: <5000 budget left for BN recompute")
+            info = self.avg_info()
+            m, charged = self.averaging_bn_model()
+            self.model.load_state_dict(m.state_dict())
+            return dict(final="averaging", bn="recompute", **info, bn_recompute_charged=bool(charged))
         if f == "average":
             ids = list(choice.get("checkpoints", []))
             if self.remaining() >= BN_RECOMPUTE and (ids or not choice.get("include_current", True) is False):

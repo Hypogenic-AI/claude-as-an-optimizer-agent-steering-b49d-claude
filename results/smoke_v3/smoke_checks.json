@@ -1,0 +1,120 @@
+{
+ "frozen_eq_static_adamw": true,
+ "avg_on_final_current_eq_frozen": true,
+ "avg_on_compute": 675000,
+ "approx_hist_len": 11,
+ "bnavg_mainline_eq_frozen": true,
+ "bnavg_compute": 675000,
+ "bnavg_final_val_equals_shown": true,
+ "bnavg_shown_vs_frozen": [
+  {
+   "val_acc": 0.9264,
+   "val_loss": 0.4045
+  },
+  {
+   "val_acc": 0.9251999855041504,
+   "val_loss": 0.409519761800766
+  }
+ ],
+ "mid_probe": {
+  "type": "averaging_eval",
+  "mode": "swa",
+  "every": 5,
+  "started_at_compute": 506000,
+  "n_snapshots": 41,
+  "compute_charged": 5000,
+  "averaging_bn_recomputed_val_acc": 0.9226,
+  "averaging_bn_recomputed_val_loss": 0.4107,
+  "averaging_bn_averaged_val_acc": 0.925,
+  "averaging_bn_averaged_val_loss": 0.4011,
+  "current_val_acc": 0.9252,
+  "current_val_loss": 0.4142
+ },
+ "mid_approx": {
+  "val_acc": 0.925,
+  "val_loss": 0.4011
+ },
+ "final_probe": {
+  "type": "averaging_eval",
+  "mode": "swa",
+  "every": 5,
+  "started_at_compute": 506000,
+  "n_snapshots": 64,
+  "compute_charged": 5000,
+  "averaging_bn_recomputed_val_acc": 0.9248,
+  "averaging_bn_recomputed_val_loss": 0.4107,
+  "averaging_bn_averaged_val_acc": 0.9266,
+  "averaging_bn_averaged_val_loss": 0.4012,
+  "current_val_acc": 0.9272,
+  "current_val_loss": 0.4088
+ },
+ "full_compute": 675000,
+ "full_events": [
+  {
+   "compute": 101000,
+   "type": "continue"
+  },
+  {
+   "compute": 202500,
+   "type": "continue"
+  },
+  {
+   "compute": 303500,
+   "type": "continue"
+  },
+  {
+   "compute": 405000,
+   "type": "continue"
+  },
+  {
+   "compute": 506000,
+   "type": "set_averaging",
+   "mode": "swa",
+   "every": 5,
+   "end_frac": 0.9925925925925926
+  },
+  {
+   "compute": 612500,
+   "type": "continue"
+  }
+ ],
+ "full_final_val": {
+  "val_acc": 0.9247999787330627,
+  "val_loss": 0.4106927216053009
+ },
+ "final_probe_reused": true,
+ "report_excerpt": ": ON  {\"mode\": \"swa\", \"every\": 5, \"started_at_compute\": 506000, \"n_snapshots\": 64}\nnow: running-average val_acc 0.9266 / val_loss 0.4012 (averaged BN stats, no recompute = exactly the model returned by final averaging with bn=averaged)  |  current model val_acc 0.9248 / val_loss 0.4107\nper-epoch: compute | running-average val_acc (averaged BN stats) | running-average val_loss | current val_acc\n540000 | 0.9232 | 0.4042 | 0.9148\n585000 | 0.9252 | 0.4012 | 0.9198\n607500 | 0.925 | 0.4011 | 0.9252\n630000 | 0.9252 | 0.4008 | 0.9274\n670000 | 0.9266 | 0.4012 | 0.9272\n\n## Saved checkpoints (validation scores)\n{\"id\": \"ck0\", \"epoch\": 2.24, \"compute\": 101000, \"val_acc\": 0.759, \"val_loss\": 0.8453, \"optimizer\": \"adamw\", \"lr\": 0.003519}\n{\"id\": \"ck1\", \"epoch\": 4.5, \"compute\": 202500, \"val_acc\": 0.8496, \"val_loss\": 0.5957, \"optimizer\": \"adamw\", \"lr\": 0.002897}\n{\"id\": \"ck2\", \"epoch\": 6.74, \"compute\": 303500, \"val_acc\": 0.8722, \"val_loss\": 0.5249, \"optimizer\": \"adamw\", \"lr\": 0.002277}\n{\"id\": \"ck3\", \"epoch\": 9.0, \"compute\": 405000, \"val_acc\": 0.9006, \"val_loss\": 0.4879, \"optimizer\": \"adamw\", \"lr\": 0.001655}\n{\"id\": \"ck4\", \"epoch\": 11.24, \"compute\": 506000, \"val_acc\": 0.9182, \"val_loss\": 0.4338, \"optimizer\": \"adamw\", \"lr\": 0.001036}\n{\"id\": \"ck5\", \"epoch\": 13.5, \"compute\": 607500, \"val_acc\": 0.9252, \"val_loss\": 0.4142, \"optimizer\": \"adamw\", \"lr\": 0.000395}\n{\"id\": \"ck6\", \"epoch\": 14.89, \"compute\": 670000, \"val_acc\": 0.9272, \"val_loss\": 0.4088, \"optimizer\": \"adamw\", \"lr\": 0.0}",
+ "random_seed0": {
+  "compute": 675000,
+  "events": [
+   "set_averaging",
+   "rollback",
+   "switch_optimizer",
+   "set_wd",
+   "continue",
+   "set_averaging"
+  ]
+ },
+ "random_seed1": {
+  "compute": 675000,
+  "events": [
+   "set_wd",
+   "continue",
+   "continue",
+   "switch_optimizer",
+   "continue",
+   "set_lr"
+  ]
+ },
+ "random_seed2": {
+  "compute": 675000,
+  "events": [
+   "set_lr",
+   "set_averaging",
+   "set_averaging",
+   "rollback",
+   "set_wd",
+   "set_wd"
+  ]
+ }
+}

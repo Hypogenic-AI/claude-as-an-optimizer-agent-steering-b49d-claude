@@ -5,8 +5,13 @@ training better than tuned static optimizers at equal total compute. It sees cur
 and can switch optimizers, change LR/WD/schedule, roll back or branch, average checkpoints, stop, and run probes.
 Full details are in [REPORT.md](REPORT.md).
 
-## Key findings (5k validation split; test accuracy is measured by the external scorer). This is the v2 run, with all checkpoints regenerated.
-- **Tuned start (10 paired seeds, 6 decision points):** Claude chose `continue` at all 70 decisions and requested no
+## Key findings (5k validation split; test accuracy is measured by the external scorer). This is the v3 run, with all checkpoints regenerated.
+- **v3, tuned start, new in-run weight-averaging lever (`set_averaging` EMA/SWA, `averaging_eval` probe, final averaging):**
+  - Claude enabled an EMA in 10/10 seeds and returned it in 9/10, for a non-default fraction of 0.27 (v2: 0).
+  - The lever is worth very little on this decay-to-zero recipe: +0.03 pp vs frozen (n.s.), −0.05 pp vs static Muon.
+  - The best fixed averaging rule (diagnostic) gets +0.04 pp. BN recompute after averaging hurts, so a free
+    averaged-BN final was added.
+- **v2, tuned start (10 paired seeds, 6 decision points):** Claude chose `continue` at all 70 decisions and requested no
   probes, even with a prompt asking it to test hypotheses. Its final models are identical to the frozen-agent and
   static-AdamW runs, and tied with static Muon (−0.01 pp, CI ±0.2). It did not beat the tuned static optimizers.
 - On the tuned start, random actions hurt (−3.0 pp), and the rule-based and best-val controllers gave ±0. There was
@@ -24,10 +29,11 @@ Full details are in [REPORT.md](REPORT.md).
 uv venv .venv && uv sync
 sbatch --chdir=$PWD scripts/slurm/tune.sbatch            # LR sweeps -> results/tuning/tune_*.json
 .venv/bin/python src/run_arms.py tune_merge              # -> results/tuning/tuned.json
-sbatch --chdir=$PWD scripts/slurm/seeds.sbatch           # 10 arms x 10 seeds -> results/ckpt, runs, agent_logs
+sbatch --chdir=$PWD scripts/slurm/smoke_v3.sbatch        # v3 smoke checks (seed 1000) -> results/smoke_v3
+sbatch --chdir=$PWD scripts/slurm/seeds.sbatch           # 10 arms x 10 seeds (+ v3 diagnostic arms) -> results/ckpt, runs, agent_logs, diagnostics
 sbatch --chdir=$PWD scripts/slurm/misspec.sbatch         # D2a SGD lr 0.02 start -> results/misspec
 sbatch --chdir=$PWD scripts/slurm/misspec_adamw_default.sbatch   # D2b -> results/misspec_adamw_default
-.venv/bin/python src/collect.py                          # manifest + results/analysis.json + figures/
+sbatch --chdir=$PWD scripts/slurm/post.sbatch            # collect.py (manifest, analysis, figures) + verify_ckpts.py
 sbatch --chdir=$PWD scripts/slurm/verify.sbatch          # reload all checkpoints (CUDA + CPU)
 ```
 Requires a logged-in Claude Code CLI on the compute nodes. Set `CLAUDE_BIN` and `CLAUDE_MODEL` to override.

@@ -16,6 +16,7 @@ AGENT_CMD = f"claude -p --output-format json --model {CLAUDE_MODEL}"
 GRID = {"adamw": [1e-3, 2e-3, 4e-3, 8e-3], "sgd_momentum": [0.05, 0.1, 0.2, 0.4],
         "lion": [1e-4, 2e-4, 4e-4, 8e-4], "muon": [0.05, 0.1, 0.2, 0.4]}   # v2: extended upward (v1 optimum 0.2 was at grid edge)
 MAX_PROBES = 3           # probes per decision point
+OUT = os.environ.get("RESULTS_DIR", "results")   # scored outputs; override only for smoke tests
 LOG = lambda *a: print(*a, flush=True)
 
 
@@ -49,19 +50,22 @@ def run_controlled(data, seed, start, policy, allow_ckpt=True, log_path=None):
         k += 1
     # final decision (model selection) at end of training
     tr.save_ckpt()
+    c0 = tr.compute
     action, rec = policy(tr, k, True, allow_ckpt)
-    if not allow_ckpt:
-        action = {"final": "current"}
+    if not allow_ckpt and action.get("final") not in ("averaging", "running_average"):
+        action = {"final": "current"}       # no checkpoint access: only current or the in-run running average
     fin = tr.finalize(action)
     if rec is not None:
-        rec.update(decision_index=k, step=tr.compute // H.BS, action=dict(type="average" if fin["final"] == "average" else ("continue" if fin["final"] == "current" else "rollback"), **fin),
+        ftype = {"average": "average", "averaging": "average", "current": "continue"}.get(fin["final"], "rollback")
+        rec.update(decision_index=k, step=c0 // H.BS, action=dict(type=ftype, **fin),
                    is_default=fin["final"] == "current", probe_compute=rec.get("probe_compute", 0))
         logs.append(rec)
     if log_path:
         with open(log_path, "w") as f:
             for r in logs:
-                f.write(json.dumps({k_: r[k_] for k_ in ("decision_index", "step", "prompt", "response", "action",
-                                                         "is_default", "probe_compute", "latency_s", "tokens")}) + "\n")
+                f.write(json.dumps({**{k_: r[k_] for k_ in ("decision_index", "step", "prompt", "response", "action",
+                                                            "is_default", "probe_compute", "latency_s", "tokens")},
+                                    "probes": r.get("probes", [])}) + "\n")
     return tr, logs
 
 
@@ -74,6 +78,23 @@ def best_val_policy(tr, k, final, allow_ckpt):
         return {"type": "continue"}, None
     best = max(tr.ckpts, key=lambda c: c["val_acc"])
     return {"final": best["id"]}, None
+
+
+def make_fixed_avg_policy(mode, at_frac, decay=0.99, every=None, bn="averaged"):
+    """Diagnostic (not scored): frozen recipe + fixed rule 'start averaging at at_frac (reserving 5000 for BN
+    recompute), final = averaging'. Separates 'the tool helps' from 'Claude's decision helps'."""
+    def pol(tr, k, final, allow_ckpt):
+        if final:
+            return {"final": "averaging", "bn": bn}, None
+        if abs(H.DECISION_FRACS[k] - at_frac) < 1e-9:
+            a = {"type": "set_averaging", "mode": mode, "decay": decay}
+            if bn == "recompute":
+                a["end_frac"] = (H.BUDGET - H.BN_RECOMPUTE) / H.BUDGET
+            if every:
+                a["every"] = every
+            return a, None
+        return {"type": "continue"}, None
+    return pol
 
 
 def make_rule_policy():
@@ -96,8 +117,15 @@ def make_random_policy(seed, tuned):
     rng = random.Random(seed + 4242)
     def pol(tr, k, final, allow_ckpt):
         if final:
-            return {"final": rng.choice(["current", rng.choice(tr.ckpts)["id"]])}, None
-        c = rng.choice(["continue", "set_lr", "switch_optimizer", "rollback", "set_wd", "average"])
+            opts = ["current", rng.choice(tr.ckpts)["id"]] + (["averaging"] if tr.avg is not None else [])
+            return {"final": rng.choice(opts), "bn": rng.choice(["averaged", "recompute"])}, None
+        c = rng.choice(["continue", "set_lr", "switch_optimizer", "rollback", "set_wd", "average", "set_averaging"])
+        if c == "set_averaging":   # v3: same action space as the agent
+            a = {"type": "set_averaging", "mode": rng.choice(["ema", "swa"]), "decay": rng.choice([0.9, 0.99, 0.999]),
+                 "every": rng.choice([1, 5])}
+            if rng.random() < 0.5:
+                a["end_frac"] = (H.BUDGET - H.BN_RECOMPUTE) / H.BUDGET
+            return a, None
         if c == "set_lr":
             return {"type": "set_lr", "lr_scale": rng.choice([0.5, 0.7, 1.5, 2.0])}, None
         if c == "switch_optimizer":
@@ -127,7 +155,7 @@ hypothesis about what could improve the FINAL model, for example:
   - a hybrid optimizer (switch family for the rest of the run);
   - a different peak or tail learning rate or schedule shape;
   - weight decay;
-  - a weight average (to average at the end, leave >=5000 examples unspent, e.g. end_frac slightly < 1);
+  - a weight average: of saved checkpoints, or an in-run running average (EMA / tail-uniform) of the main-line weights;
   - a rollback.
 Then use your probe budget to test it against the unchanged line from the same point. Run both arms of the comparison with the
 same number of steps. Caveat: short look-aheads favour lower learning rates (short-horizon bias), so judge LR probes accordingly.
@@ -149,17 +177,47 @@ Available actions (choose exactly one 'type'; you may include extra fields):
   {"type":"rollback","checkpoint":"ckN","lr":<optional float>}
   {"type":"branch","checkpoint":"ckN","optimizer":"...","lr":<float>}   (rollback + new optimizer config)
   {"type":"average","checkpoints":["ckN",...],"include_current":true}   (weight average + BN recompute, costs 5000)
+  {"type":"set_averaging","mode":"ema|swa|off","decay":<float 0.9-0.999, ema only>,"every":<int, optional>,"end_frac":<optional float>}
   {"type":"stop"}                                                          (end training now; current model is final)
+
+In-run running average (set_averaging): keeps a SHADOW average of the main-line weights; the main-line weights, optimizer,
+data order and schedule are NOT changed by it (unless you also pass end_frac, which acts exactly like set_schedule end_frac).
+  - mode "ema": avg = decay*avg + (1-decay)*w after every `every` steps (default every=1, decay default 0.99); the averaging
+    horizon is about every/(1-decay) steps. For scale: the whole run is 1350 steps of batch 500.
+  - mode "swa": uniform running mean of the weights taken every `every` steps (default 5) from now until the end.
+  - "off" discards the average. Starting (again) initialises the average from the current weights.
+  - rollback / branch / average restart the running average from the new weights (same settings).
+  - Maintaining the average costs 0 training compute. The BatchNorm running statistics are averaged together with the weights.
+  - Two ways to return it as the final model:
+      {"final":"averaging","bn":"averaged"}  -> averaged weights + averaged BN running statistics. Costs 0 compute. While
+         averaging is on, every report shows the validation accuracy/loss of exactly this model (free).
+      {"final":"averaging","bn":"recompute"} -> averaged weights with BN statistics recomputed on 5000 training examples
+         (charged 5000, like checkpoint averaging). Needs >= 5000 budget left at the end; the planned recipe uses the full
+         budget, so this requires end_frac <= (675000-5000)/675000 = 0.99259 (10 fewer main-line steps), set at some decision
+         point; every probe charged later also shortens the main line by its cost.
+  - Probe averaging_eval (cost 5000) reports the BN-recomputed variant's validation accuracy next to the averaged-BN variant
+    and the current model. At the FINAL decision it is cached: finalising with bn="recompute" afterwards is not charged again.
 """
 
 PROBE_HELP = """Before deciding you MAY request up to {n} cheap probes (each is charged to the budget, results are discarded):
   {{"type":"lookahead","steps":<=40,"optimizer":"<family, optional>","lr":<float, optional>,"wd":<optional>,"from_ckpt":"<ckN optional>"}}
      -> trains a throwaway copy for `steps` batches of 500 (cost steps*500) and reports val accuracy/loss before and after.
   {{"type":"average_eval","checkpoints":["ckN",...],"include_current":true}}  -> val accuracy of the weight average (cost 5000)
+  {{"type":"averaging_eval"}}  -> val accuracy/loss of the in-run running average with BN recomputed, next to the current
+     model's (cost 5000; only if set_averaging is on)
 To request probes, reply with JSON {{"probes":[...]}} . Otherwise reply with your decision."""
 
 FINAL_HELP = """This is the FINAL decision: training compute is exhausted (or you stopped). Choose which model to return as final:
-  {"final":"current"}  |  {"final":"ckN"}  |  {"final":"average","checkpoints":["ckN",...],"include_current":true} (needs 5000 budget remaining)"""
+  {"final":"current"}  |  {"final":"ckN"}  |  {"final":"average","checkpoints":["ckN",...],"include_current":true} (needs 5000 budget remaining)
+  |  {"final":"averaging","bn":"averaged"}   (in-run running average with averaged BN stats; free)
+  |  {"final":"averaging","bn":"recompute"}  (in-run running average, BN recomputed; needs 5000 budget remaining unless already evaluated by averaging_eval)"""
+
+FINAL_HELP_NO_CKPT = """This is the FINAL decision: training compute is exhausted (or you stopped). Choose which model to return as final:
+  {"final":"current"}  |  {"final":"averaging","bn":"averaged"}  (in-run running average with averaged BN stats; free)
+  |  {"final":"averaging","bn":"recompute"}  (in-run running average, BN recomputed; needs 5000 budget remaining unless already evaluated by averaging_eval)"""
+
+FINAL_PROBE_HELP = """Before deciding you MAY request ONE probe: {"probes":[{"type":"averaging_eval"}]} (cost 5000, needs 5000 remaining;
+if you then choose {"final":"averaging","bn":"recompute"} the BN recompute is reused and not charged again). Otherwise reply with your decision."""
 
 ANSWER = """Reply with a brief rationale (2-6 sentences) followed by ONE JSON object in a ```json fenced block."""
 
@@ -180,10 +238,24 @@ def report(tr, tuned, allow_ckpt, final):
         r.append(f"{l} | {s['weight_norm']} | {s['rel_update_over_segment']} | {s['mean_grad_norm']}")
     if tr.events:
         r += ["", "## Actions applied so far", *[json.dumps(e) for e in tr.events]]
+    ai = tr.avg_info()
+    if ai is None:
+        r += ["", "## In-run running average: off"]
+    else:
+        ap = tr.avg_eval_approx()
+        cur = H.evaluate(tr.model, tr.data)
+        r += ["", "## In-run running average: ON  " + json.dumps(ai),
+              f"now: running-average val_acc {ap['val_acc']} / val_loss {ap['val_loss']} (averaged BN stats, no recompute = exactly the model "
+              f"returned by final averaging with bn=averaged)  |  "
+              f"current model val_acc {cur['val_acc']:.4f} / val_loss {cur['val_loss']:.4f}"]
+        if tr.avg["hist"]:
+            r += ["per-epoch: compute | running-average val_acc (averaged BN stats) | running-average val_loss | current val_acc",
+                  *[f"{h['compute']} | {h['approx_avg_val_acc']} | {h['approx_avg_val_loss']} | {h['current_val_acc']}" for h in tr.avg["hist"]]]
     if allow_ckpt:
         r += ["", "## Saved checkpoints (validation scores)", *[json.dumps(c) for c in tr.ckpt_table()]]
     else:
-        r += ["", "(Checkpoint access is disabled in this run: no rollback / branch / average / checkpoint selection.)"]
+        r += ["", "(Checkpoint access is disabled in this run: no rollback / branch / average / checkpoint selection."
+              " The in-run running average (set_averaging, averaging_eval, final averaging) is still available.)"]
     return "\n".join(r)
 
 
@@ -225,22 +297,30 @@ def make_claude_policy(tuned, run_name):
     def pol(tr, k, final, allow_ckpt):
         rep = report(tr, tuned, allow_ckpt, final)
         if final:
-            if allow_ckpt:
-                prompts = [SYSTEM + "\n" + rep + "\n\n" + FINAL_HELP + "\n" + ANSWER]
-            else:
-                return {"final": "current"}, None   # no checkpoint access: nothing to decide
+            if not allow_ckpt and tr.avg is None:
+                return {"final": "current"}, None   # no checkpoint access and no running average: nothing to decide
+            fh = FINAL_HELP if allow_ckpt else FINAL_HELP_NO_CKPT
+            if tr.avg is not None:
+                fh += "\n" + FINAL_PROBE_HELP
+            prompts = [SYSTEM + "\n" + rep + "\n\n" + fh + "\n" + ANSWER]
         else:
             prompts = [SYSTEM + "\n" + rep + "\n\n" + PROBE_HELP.format(n=MAX_PROBES) + "\n" + ANSWER]
         resp, lat, tok = call_claude(prompts[0])
         lats, toks, resps = [lat], [tok], [resp]
         dec = parse_json(resp) or {}
         probe_c = 0
-        if not final and "probes" in dec:
+        results = []
+        if "probes" in dec and (not final or tr.avg is not None):
             results = []
-            for pr in list(dec["probes"])[:MAX_PROBES]:
+            plist = list(dec["probes"])[:MAX_PROBES]
+            if final:     # only one averaging_eval at the final decision
+                plist = [pr for pr in plist if isinstance(pr, dict) and pr.get("type") == "averaging_eval"][:1]
+            for pr in plist:
                 c0 = tr.compute
                 try:
-                    if pr.get("type") == "average_eval" and allow_ckpt:
+                    if pr.get("type") == "averaging_eval":
+                        res = tr.probe_averaging()
+                    elif pr.get("type") == "average_eval" and allow_ckpt:
                         res = tr.probe_average(list(pr.get("checkpoints", [])), bool(pr.get("include_current", True)))
                     else:
                         fc = pr.get("from_ckpt") if allow_ckpt else None
@@ -251,7 +331,8 @@ def make_claude_policy(tuned, run_name):
                 results.append(res)
             p2 = (SYSTEM + "\n" + report(tr, tuned, allow_ckpt, final) + "\n\n## Your earlier reply\n" + resp +
                   "\n\n## Probe results (compute already charged)\n" + "\n".join(json.dumps(r) for r in results) +
-                  "\n\nNo more probes are available at this decision point. Now give your decision.\n" + ANSWER)
+                  "\n\nNo more probes are available at this decision point. Now give your decision.\n" +
+                  ((FINAL_HELP if allow_ckpt else FINAL_HELP_NO_CKPT) + "\n" if final else "") + ANSWER)
             prompts.append(p2)
             resp2, lat2, tok2 = call_claude(p2)
             resps.append(resp2); lats.append(lat2); toks.append(tok2)
@@ -262,14 +343,15 @@ def make_claude_policy(tuned, run_name):
             action = dec if "type" in dec else {"type": "continue"}
         LOG(f"[{run_name}] decision {k} compute={tr.compute} -> {json.dumps(action)[:200]} ({sum(lats):.1f}s)")
         rec = dict(prompt="\n\n=====ROUND=====\n\n".join(prompts), response="\n\n=====ROUND=====\n\n".join(resps),
-                   latency_s=round(sum(lats), 2), tokens=sum(toks), probe_compute=probe_c)
+                   latency_s=round(sum(lats), 2), tokens=sum(toks), probe_compute=probe_c, probes=results)
         return action, rec
     return pol
 
 
 # ---------------------------------------------------------------- main
 def save(tr, arm, seed, extra=None):
-    path = f"results/ckpt/{arm}_seed{seed}.pt"
+    path = f"{OUT}/ckpt/{arm}_seed{seed}.pt"
+    os.makedirs(os.path.dirname(path), exist_ok=True)
     sd = {k: v.detach().float().cpu() if v.is_floating_point() else v.cpu() for k, v in tr.model.state_dict().items()}
     torch.save(sd, path)
     ev = H.evaluate(tr.model, tr.data)
@@ -277,8 +359,8 @@ def save(tr, arm, seed, extra=None):
                history=tr.history, events=tr.events, created=time.time())
     if extra:
         rec.update(extra)
-    os.makedirs("results/runs", exist_ok=True)
-    json.dump(rec, open(f"results/runs/{arm}_seed{seed}.json", "w"), indent=1)
+    os.makedirs(f"{OUT}/runs", exist_ok=True)
+    json.dump(rec, open(f"{OUT}/runs/{arm}_seed{seed}.json", "w"), indent=1)
     LOG(f"{arm} seed{seed}: compute {tr.compute} val_acc {ev['val_acc']:.4f}")
     assert tr.compute <= H.BUDGET
 
@@ -334,6 +416,32 @@ def main():
             tr, _ = run_controlled(data, seed, start, make_claude_policy(tuned, f"claude_misspec s{seed}"), True, lp)
             sv(tr, "claude_misspec", dict(decision_log=lp))
         return
+    if mode == "diag":
+        # v3 diagnostic arms (NOT in the scored manifest): frozen recipe + fixed averaging rule
+        seed = int(sys.argv[2]); tuned = json.load(open("results/tuning/tuned.json"))
+        best_f = max(tuned, key=lambda f: tuned[f]["val_acc"])
+        start = dict(family=best_f, lr=tuned[best_f]["lr"], wd=H.DEFAULT_WD[best_f])
+        odir = os.environ.get("DIAG_DIR", "results/diagnostics"); os.makedirs(odir + "/ckpt", exist_ok=True)
+        for arm, pol in [("frozen_ema_diag", make_fixed_avg_policy("ema", 0.75, 0.99)),
+                         ("frozen_ema_diag_bnrecompute", make_fixed_avg_policy("ema", 0.75, 0.99, bn="recompute")),
+                         ("frozen_swa_diag", make_fixed_avg_policy("swa", 0.75, every=5)),
+                         ("frozen_swa_diag_bnrecompute", make_fixed_avg_policy("swa", 0.75, every=5, bn="recompute")),
+                         ("frozen_ema_diag_d0.995_at0.6", make_fixed_avg_policy("ema", 0.6, 0.995)),
+                         ("frozen_ema_diag_d0.999_at0.45", make_fixed_avg_policy("ema", 0.45, 0.999))]:
+            tr, _ = run_controlled(data, seed, start, pol)
+            ev = H.evaluate(tr.model, data)
+            hist = tr.avg["hist"] if tr.avg else []
+            rec = dict(arm=arm, seed=seed, compute_used=int(tr.compute), val_acc=ev["val_acc"], val_loss=ev["val_loss"],
+                       bn_averaged_val_acc_at_end=hist[-1]["approx_avg_val_acc"] if hist else None,
+                       current_val_acc_at_end=hist[-1]["current_val_acc"] if hist else None,
+                       avg_hist=hist, events=tr.events, history=tr.history)
+            assert tr.compute <= H.BUDGET
+            json.dump(rec, open(f"{odir}/{arm}_seed{seed}.json", "w"), indent=1)
+            sd = {k: v.detach().float().cpu() if v.is_floating_point() else v.cpu() for k, v in tr.model.state_dict().items()}
+            torch.save(sd, f"{odir}/ckpt/{arm}_seed{seed}.pt")
+            LOG(f"{arm} seed{seed}: compute {tr.compute} val_acc {ev['val_acc']:.4f} (avg w/ averaged BN at end "
+                f"{rec['bn_averaged_val_acc_at_end']}, main line {rec['current_val_acc_at_end']})")
+        return
     seed = int(sys.argv[2])
     arms = sys.argv[3].split(",") if len(sys.argv) > 3 else None
     tuned = json.load(open("results/tuning/tuned.json"))
@@ -351,13 +459,13 @@ def main():
         tr, _ = run_controlled(data, seed, start, make_rule_policy()); save(tr, "rule_based", seed)
     if want("random_controller"):
         tr, _ = run_controlled(data, seed, start, make_random_policy(seed, tuned)); save(tr, "random_controller", seed)
-    os.makedirs("results/agent_logs", exist_ok=True)
+    os.makedirs(f"{OUT}/agent_logs", exist_ok=True)
     if want("claude_agent"):
-        lp = f"results/agent_logs/claude_agent_seed{seed}.jsonl"
+        lp = f"{OUT}/agent_logs/claude_agent_seed{seed}.jsonl"
         tr, logs = run_controlled(data, seed, start, make_claude_policy(tuned, f"claude_agent s{seed}"), True, lp)
         save(tr, "claude_agent", seed, dict(decision_log=lp))
     if want("claude_agent_no_ckpt"):
-        lp = f"results/agent_logs/claude_agent_no_ckpt_seed{seed}.jsonl"
+        lp = f"{OUT}/agent_logs/claude_agent_no_ckpt_seed{seed}.jsonl"
         tr, logs = run_controlled(data, seed, start, make_claude_policy(tuned, f"claude_agent_no_ckpt s{seed}"), False, lp)
         save(tr, "claude_agent_no_ckpt", seed, dict(decision_log=lp))
 

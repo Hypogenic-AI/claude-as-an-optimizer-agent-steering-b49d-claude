@@ -96,3 +96,59 @@ The v1 artifacts were produced by an earlier session. Because scored checkpoints
 4. The Muon LR grid is extended to {0.05, 0.1, 0.2, 0.4}, because the v1 optimum sat at the grid edge.
 
 Everything else is identical to v1: budget, harness, arms, seeds 0–9, and the D2 mis-specified start on seeds 0–4. LLM post-training (D3) stays out of scope for the 1 h limit.
+
+## v3 re-run plan (AutoResearch attempt from node 44aa3bd, 2026-11-27; pre-registered before any v3 result)
+
+**v2 problem.** On the tuned start Claude chose `continue` at 70/70 decisions with 0 probes. Its stated reason was that the
+only levers (LR/WD/optimizer) can be tested only with ≤40-step probes that carry short-horizon bias, and checkpoint averaging
+at 15% spacing is too coarse. On this start the action space contained no low-risk intervention that can be checked
+from evidence.
+
+**v3 change (one lever, harness only).** We add an in-run running average of the main-line weights:
+- `set_averaging` action: EMA with decay 0.9–0.999, or tail-uniform SWA every k steps, or off. It can be combined with
+  `end_frac` to reserve the 5,000 examples needed for BN recompute.
+- `averaging_eval` probe: BN recomputed, charged 5,000. At the final decision its result is cached, so finalising does not
+  pay twice.
+- `{"final":"averaging"}` option.
+- A free approximate running-average val acc in every report. It uses the averaged BN running stats, with no BN recompute,
+  and is labelled as approximate.
+
+The shadow average never touches the main-line weights, RNG or data stream. With averaging on and `final: current`, the
+model is bit-identical to frozen (smoke-checked). Rollback, branch and average restart the shadow average from the new
+weights. The prompt documents the semantics and costs neutrally and keeps "`continue` is right when evidence does not
+favour a change". It does not tell the agent to use averaging.
+
+Other arms:
+- `random_controller` gets `set_averaging` in its action space (final may pick `averaging` when it is on).
+- `rule_based` is unchanged.
+- `claude_agent_no_ckpt` keeps averaging, since it is not checkpoint access. It is asked for a final decision only if
+  averaging is on.
+- `frozen_agent` is unchanged (never averages, final current).
+
+**Diagnostic arms** (not scored, in `results/diagnostics/`): the frozen recipe plus a fixed rule that starts averaging and
+returns `final: averaging`:
+- EMA d=0.99 from 75%;
+- SWA every 5 from 75%;
+- EMA d=0.995 from 60%;
+- EMA d=0.999 from 45%.
+All reserve 5,000 examples for BN. These separate "the tool helps" from "Claude's decision helps", and measure the bias of
+the free approximate diagnostic.
+
+**Predictions.** If averaging helps on validation:
+- Claude enables it at a mid or late decision and finalises on it, giving a non-default fraction of about 0.2–0.3;
+- the gain vs frozen is about +0.1–0.4 pp;
+- with linear decay to 0, the averaging benefit may be about 0, in which case the expected (and correct) behaviour is to
+  decline and the scores stay flat.
+
+**Unchanged:** budget 675k, batch 500, model, split 12345, seeds 0–9, LR grids, selection rule (tuning seed 1000),
+decision fractions, MAX_PROBES=3, Claude model/command, starting recipe (AdamW 4e-3), frozen definition.
+
+**Execution plan:**
+1. Smoke job on seed 1000 into `results/smoke_v3/`.
+2. Re-run `tune.sbatch`.
+3. Run all scored arms for seeds 0–9 with fresh `results/ckpt/*.pt` (stale ones deleted first), plus the diagnostic arms
+   in the same array.
+4. Run collect, then verify.
+
+D2 untuned-start re-runs are optional and not scored. They are skipped in v3, and the D2 numbers in the report remain v2.
+v2 logs are archived to `results/v2_previous/`.

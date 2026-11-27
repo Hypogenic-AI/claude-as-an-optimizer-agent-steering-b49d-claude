@@ -39,7 +39,11 @@ def action_stats(pattern):
     types = {}
     for r in rows:
         t = r["action"].get("type"); types[t] = types.get(t, 0) + 1
-    return dict(n_decisions=len(rows), nondefault_fraction=round(float(np.mean([not r["is_default"] for r in rows])), 3),
+    probes = [pr for r in rows for pr in r.get("probes", [])]
+    ptypes = {}
+    for pr in probes:
+        t = pr.get("type", "error"); ptypes[t] = ptypes.get(t, 0) + 1
+    return dict(n_decisions=len(rows), probe_types=ptypes, n_probe_calls=len(probes), nondefault_fraction=round(float(np.mean([not r["is_default"] for r in rows])), 3),
                 action_types=types, probe_requests=sum(r["prompt"].count("=====ROUND=====") for r in rows),
                 mean_latency_s=round(float(np.mean([r["latency_s"] for r in rows])), 2),
                 mean_tokens=round(float(np.mean([r["tokens"] for r in rows]))),
@@ -98,6 +102,48 @@ def main():
         return blk, ms, mseeds
     an["misspec"], ms, mseeds = misspec_block("results/misspec")
     an["misspec_adamw_default"], ms2, mseeds2 = misspec_block("results/misspec_adamw_default")
+
+    # v3: in-run averaging usage by Claude, and averaging-on vs averaging-off split of the paired gain vs frozen
+    def averaging_block(arm):
+        per = []
+        for s in seeds:
+            if (arm, s) not in runs:
+                continue
+            ev = runs[(arm, s)]["events"]
+            lp = runs[(arm, s)].get("decision_log")
+            rows = [json.loads(l) for l in open(lp)] if lp and os.path.exists(lp) else []
+            fin = rows[-1]["action"] if rows and rows[-1]["action"].get("final") else {"final": "current"}
+            per.append(dict(seed=s, set_averaging=[e for e in ev if e["type"] == "set_averaging"],
+                            final=fin.get("final"), final_note=fin.get("note"),
+                            other_nondefault=[e["type"] for e in ev if e["type"] not in ("set_averaging", "continue")],
+                            gain_vs_frozen_pp=round(100 * (runs[(arm, s)]["val_acc"] - runs[("frozen_agent", s)]["val_acc"]), 3)
+                            if ("frozen_agent", s) in runs else None))
+        grp = {}
+        for name, sel in [("final_averaging", lambda p: p["final"] == "averaging"),
+                          ("final_not_averaging", lambda p: p["final"] != "averaging")]:
+            g = [p["gain_vs_frozen_pp"] for p in per if sel(p) and p["gain_vs_frozen_pp"] is not None]
+            grp[name] = dict(n=len(g), mean_gain_vs_frozen_pp=round(float(np.mean(g)), 3) if g else None)
+        return dict(per_seed=per, groups=grp,
+                    n_seeds_enabled=sum(bool(p["set_averaging"]) for p in per),
+                    n_seeds_final_averaging=sum(p["final"] == "averaging" for p in per))
+    an["averaging"] = {a: averaging_block(a) for a in ["claude_agent", "claude_agent_no_ckpt", "random_controller"]}
+
+    # v3 diagnostic arms (NOT in the manifest): frozen + fixed averaging rule
+    dg = load("results/diagnostics")
+    if dg:
+        an["diagnostics"] = {}
+        for arm in sorted({a for (a, s) in dg}):
+            ss = [s for s in seeds if (arm, s) in dg and ("frozen_agent", s) in runs]
+            d = np.array([100 * (dg[(arm, s)]["val_acc"] - runs[("frozen_agent", s)]["val_acc"]) for s in ss])
+            bias = [100 * (dg[(arm, s)]["bn_averaged_val_acc_at_end"] - dg[(arm, s)]["val_acc"]) for s in ss
+                    if dg[(arm, s)].get("bn_averaged_val_acc_at_end") is not None]
+            tmp = {**runs, **{(arm, s): dg[(arm, s)] for s in ss}}
+            an["diagnostics"][arm] = dict(
+                n=len(ss), val_mean=round(100 * float(np.mean([dg[(arm, s)]["val_acc"] for s in ss])), 3),
+                paired_vs_frozen=paired(arm, "frozen_agent", tmp, ss),
+                paired_vs_static_muon=paired(arm, "static_muon", tmp, [s for s in ss if ("static_muon", s) in runs]),
+                bn_averaged_minus_final_pp=dict(mean=round(float(np.mean(bias)), 3), max_abs=round(float(np.max(np.abs(bias))), 3)) if bias else None,
+                compute_used_max=max(dg[(arm, s)]["compute_used"] for s in ss))
     an = {k: v for k, v in an.items() if v is not None}
     json.dump(an, open("results/analysis.json", "w"), indent=1)
     print(json.dumps({k: an[k] for k in an if k != "misspec"}, indent=1))
@@ -140,3 +186,22 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+def averaging_figure():
+    """v3: paired gain vs frozen (validation) for Claude arms and fixed-rule averaging diagnostics."""
+    import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
+    an = json.load(open("results/analysis.json"))
+    rows = [("claude_agent", an["paired_vs_claude"]["frozen_agent"])]
+    rows += [(a, v["paired_vs_frozen"]) for a, v in sorted(an.get("diagnostics", {}).items())]
+    names = [r[0] for r in rows]; m = [r[1]["mean_pp"] for r in rows]
+    err = [[r[1]["mean_pp"] - r[1]["ci95"][0] for r in rows], [r[1]["ci95"][1] - r[1]["mean_pp"] for r in rows]]
+    fig, ax = plt.subplots(figsize=(7.5, 3.6))
+    ax.barh(names, m, xerr=err, color=["#4C78A8"] + ["#9D9D9D"] * (len(rows) - 1)); ax.axvline(0, color="k", lw=0.8)
+    ax.set_xlabel("minus frozen_agent, val acc (pp), mean ± 95% CI, 10 paired seeds")
+    ax.set_title("In-run averaging: Claude's decisions vs fixed averaging rules")
+    plt.tight_layout(); plt.savefig("figures/averaging_tool_vs_decision.png", dpi=130)
+
+
+if __name__ == "__main__":
+    averaging_figure()

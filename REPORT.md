@@ -10,35 +10,58 @@
 than tuned static AdamW / SGD-momentum / Lion / Muon? At each decision point it reads the training dynamics and the
 checkpoint list, may run budgeted look-ahead probes, and then chooses the next segment's configuration.
 
-**This is the second (v2) execution.** Every scored checkpoint was regenerated in this session, and the v1 checkpoints
-were deleted. The v1 decision logs and analysis are archived in `results/v1_previous/` for comparison.
+**This is the third (v3) execution.** Every scored checkpoint (100/100) and every Claude log was regenerated in this session.
+v2 logs are archived in `results/v2_previous/`, and v1 logs in `results/v1_previous/`. **The only change from v2 is one new
+lever: an in-run running average of the main-line weights.** It comes with:
+- a `set_averaging` action (EMA or tail-uniform SWA);
+- an `averaging_eval` probe;
+- a `{"final":"averaging"}` option;
+- a free per-report readout of the average's validation accuracy.
 
-**Finding 1: no gain over a tuned recipe, even with a prompt that pushes for evidence-gathering.** Claude started from the
-best tuned recipe (AdamW 4e-3) on 10 paired seeds with 6 mid-run decision points:
-- It chose `continue` at **all 70 decisions** (60 mid-run plus 10 final selections) and requested **zero probes**.
-- Its final models are identical to `frozen_agent` / `static_adamw`. The gain vs frozen is exactly 0, and vs static
-  Muon it is −0.01 pp (95% CI −0.22 to +0.19, 5/5 wins/losses).
-- Its rationales are consistent across seeds: the run is healthy, the LR was swept for this full horizon, and a ≤40-step
-  probe is dominated by short-horizon bias, so it is not worth the compute.
-- The same behaviour appeared without checkpoint access. Non-LLM controllers found no headroom either: rule-based −0.01 pp,
-  best-val selection ±0, and random actions −2.96 pp.
+v3 was pre-registered in `planning.md` before any results were seen. It was added because in v2 Claude chose `continue` at
+70/70 decisions, saying that no available lever was both low-risk and checkable from evidence.
 
-**Finding 2: from untuned starts Claude intervenes, and the payoff depends strongly on the probe evidence.**
-- **D2b, default AdamW lr 1e-3.** Claude raised the LR toward the swept optimum in **5/5 seeds**, without probing. It
-  finished **+0.98 pp over the frozen agent** (95% CI +0.55 to +1.40, p = 0.003, 5/5 wins) and over the rule controller
-  (+0.99 pp). It thereby matched tuned static AdamW (+0.02 pp) and Muon (−0.09 pp) *without running a tuning sweep for
-  this run*, although it did read the sweep table.
-- **D2a, SGD lr 0.02.** In v1, Claude switched to Muon without probes and gained +3.5 pp. In v2 it followed the new prompt:
-  it probed the Muon/AdamW switches against the unchanged line. The probes showed the switched arms collapsing (for
-  example Muon val 0.78 → 0.30 after 20 steps), a transient from the fresh optimizer state that the short probe cannot
-  see past. Claude therefore rejected switching and only raised the SGD LR. Probes consumed about 25% of the budget. The
-  result was +0.37 pp over frozen (CI −0.70 to +1.43, n.s.) and −3.1 pp vs tuned static AdamW.
+**Finding 1: given a low-risk, verifiable lever, Claude uses it, but the lever is worth little on this recipe.**
+- **Not inert any more.** Claude enabled an EMA (d=0.99 in 9 seeds, 0.995 in 1) at the 15–45% decision in **10/10
+  seeds**. It then picked between the EMA and the last iterate at the final decision from the free validation readout,
+  choosing the EMA in **9/10** seeds. The non-default action fraction is **0.27** (19/70 decisions; v2: 0.0). Claude
+  requested no probes and took no other non-default actions. The main line therefore stayed bit-identical to frozen, and
+  the whole difference comes from the final choice.
+- **Tiny gain.** On validation the gain is **+0.03 pp vs `frozen_agent`** (95% CI −0.02 to +0.07, p = 0.24, 6/2/2 W/T/L).
+  Against static Muon, the strongest static arm on validation in v3, it is **−0.05 pp** (CI −0.31 to +0.21). The test-set
+  numbers come from the external scorer and are not reported here.
+- **Tool vs decision.** Fixed averaging rules on the same seeds (diagnostic arms, not scored) give:
+  - EMA 0.99 from 75%: +0.04 pp (CI −0.005 to +0.085);
+  - SWA from 75%: −0.03 pp;
+  - EMA 0.995 from 60%: −0.02 pp;
+  - EMA 0.999 from 45%: **−1.25 pp**.
 
-**Implication.** Claude behaves like a careful practitioner. It abstains when the recipe is already tuned, and it fixes
-obviously mis-set LRs. Its main weakness is calibrating to *probe evidence*: cheap short look-aheads systematically
-penalise optimizer switches, and an agent that trusts them is talked out of the right move. We found no evidence that
-in-run steering beats strong tuned static optimizers at equal compute in this setting. Its value is in recovering untuned
-or broken runs to tuned-recipe level.
+  So averaging is worth about 0–0.05 pp at best with a linear-decay-to-0 schedule, which already performs implicit
+  tail averaging. Claude's choices captured roughly what the best fixed rule gets (+0.03 vs +0.04). It avoided the harmful
+  long horizons, but its validation-based EMA-vs-current pick added no measurable value beyond "always take the EMA".
+- **Without checkpoint access the result is the same.** `claude_agent_no_ckpt` enabled the EMA in 10/10 seeds, finalised
+  on it in 8/10, and gained +0.045 pp vs frozen on average.
+
+**Finding 2 (harness, found in the v3 smoke test): recomputing BN after averaging hurts here.** Recomputing BatchNorm
+statistics on 5k non-augmented training images:
+- costs about 0 on the plain current model (−0.03 pp on 3 tuning seeds);
+- makes a tail EMA or SWA about 0.05–0.2 pp *worse* than keeping the averaged BN running statistics (timm-style EMA).
+  EMA from 75%: recompute −0.02 pp vs averaged-BN +0.04 pp over frozen.
+
+We therefore added a free `{"final":"averaging","bn":"averaged"}` variant alongside the charged recompute variant. This is a
+deviation from the proposal, explained in §4. Claude chose the free variant in all 9 averaging finals. Because it needs no
+reserved budget, the main line stays identical to frozen.
+
+**Finding 3 (v2, not re-run in v3): from untuned starts Claude intervenes, and the payoff depends strongly on the probe
+evidence.**
+- D2b (default AdamW lr 1e-3): **+0.98 pp over frozen** (5/5 seeds).
+- D2a (SGD lr 0.02): +0.37 pp (n.s.). Here short look-ahead probes talked Claude out of an optimizer switch that had
+  gained +3.5 pp in v1.
+
+**Implication.** Claude's inertia in v1/v2 was a property of the action space, not of the agent. Given a lever that is free
+and has a direct validation readout, it adopts it immediately and uses it sensibly. On a tuned, decay-to-zero CIFAR recipe,
+though, the only such lever adds ≈0.03 pp, which is far below what a paired 10-seed design can resolve. We still find no
+evidence that in-run steering beats strong tuned static optimizers at equal compute in this setting.
 
 ## 2. Research Question & Motivation
 Hypothesis: an LLM agent that sees in-run dynamics and checkpoints can choose next-segment optimization configurations
@@ -47,7 +70,8 @@ AdamW/SGD/Lion/Muon with a rich action space. Interactive Training uses narrow a
 GRPO (see `literature_review.md`). An earlier attempt with a 7B open model as controller was inert. Here the controller is
 Claude itself, called through `claude -p` exactly as NeuriCo does. The v1 run of this project found Claude inert on
 the tuned start. v2 therefore asks whether that inertia is a prompt artefact, and whether the D2 recovery result
-generalises to a second untuned start.
+generalises to a second untuned start. v3 tests the v2 agent's own explanation: that it lacked a low-risk lever it could
+verify from evidence. It adds exactly one such lever, an in-run weight average.
 
 ## 3. Data Construction
 - CIFAR-10 `datasets/cifar10_airbench/train.pt` (50,000 uint8 32×32×3 images, 10 balanced classes).
@@ -86,10 +110,59 @@ The agent receives a text report with:
 - the checkpoint list with validation scores.
 
 Actions are `continue`, `set_lr`, `set_wd`, `set_schedule` (shape and early end), `switch_optimizer` (fresh state plus
-10-step ramp), `rollback`, `branch` (rollback plus new optimizer), `average` (+BN recompute) and `stop`. The final
+10-step ramp), `rollback`, `branch` (rollback plus new optimizer), `average` (+BN recompute), `stop`, and from v3
+`set_averaging` (see below). The final
 decision is current / any checkpoint / average. Before deciding, the agent may request up to 3 probes (v2; v1: 2): a look-ahead of
 ≤40 steps with any optimizer and LR from current or a checkpoint, or the val accuracy of a checkpoint average. Probes
 are charged, and a second Claude call then receives their results.
+
+**v3: in-run running average** (`src/harness.py`: `Trainer.start_averaging/_avg_update/probe_averaging/finalize`).
+- **What is averaged.** A shadow fp32 copy of all floating-point parameters *and* buffers (weights + BN running stats) is
+  updated after every main-line optimizer step, under `no_grad`:
+  - EMA: `avg = d·avg + (1−d)·w`, with d clipped to [0.9, 0.999] (default 0.99), every k steps (default 1);
+  - SWA: a uniform running mean every k steps (default 5).
+- **Isolation.** The update never touches the main-line weights, the RNG or the data stream. The smoke test checks that
+  averaging on with `final: current` is bit-identical to frozen and that frozen is bit-identical to `static_adamw`
+  (`results/smoke_v3/smoke_checks.json`). Rollback, branch and average restart the shadow from the new weights.
+- **Action.** `{"type":"set_averaging","mode":"ema|swa|off","decay":…,"every":…,"end_frac":…}`. `end_frac` works exactly
+  as in `set_schedule`, so the 5k BN-recompute reserve can be set in the same action.
+- **Probe.** `averaging_eval` (charged 5,000) reports the BN-recomputed average, the averaged-BN average and the current
+  model on validation. At the final decision the BN-recomputed model is cached, so finalising on it is not charged twice.
+- **Final options.**
+  - `{"final":"averaging","bn":"recompute"}` (charged 5,000; needs `end_frac` ≤ 0.99259);
+  - `{"final":"averaging","bn":"averaged"}` (free).
+- **Free readout.** While averaging is on, every report shows the val acc/loss of the averaged-BN model, which is exactly
+  the model the free final returns, with a per-epoch trace next to the current model.
+- **Prompt.** The text describes semantics and costs neutrally. It keeps "`continue` is right when the evidence does not
+  favour a change" and never asks the agent to average (full text in `src/run_arms.py`).
+
+Other arms:
+- `random_controller` samples `set_averaging` (random mode, decay, every and optional reserve) and, if averaging is on, may
+  pick `averaging` as its final.
+- `rule_based` is unchanged.
+- `claude_agent_no_ckpt` keeps averaging, since a running average is not checkpoint access. It gets a final decision only
+  when averaging is on.
+- `frozen_agent` never averages.
+
+**Deviation from the proposal (decided after the smoke test, before the main run).** The proposal had final averaging always
+recompute BN (5k charged) and called the free readout "approximate". The smoke test (seed 1000) and a check on tuning seeds
+1000–1002 (`results/smoke_v3/bn_check.json`, job 2342474) showed:
+- BN recompute on the current model: −0.03 pp on average;
+- EMA with averaged BN vs current: +0.05 pp;
+- EMA with recompute vs current: −0.06 pp.
+
+So the "approximation" is itself a legitimate, better model, and the recompute is what degrades it. We therefore exposed the
+averaged-BN model as a free final option, and the readout is now *exact* for that option. The charged recompute path is
+unchanged, and so are all BN-recompute charges.
+
+**Diagnostic arms (v3, not in the scored manifest; `results/diagnostics/`).** These use the frozen recipe plus a fixed
+averaging rule with `final: averaging`:
+- `frozen_ema_diag` (EMA 0.99 from 75%) and `frozen_swa_diag` (SWA/5 from 75%), each with averaged BN;
+- `_bnrecompute` variants of both, which reserve 5k for BN recompute;
+- EMA 0.995 from 60%;
+- EMA 0.999 from 45%.
+
+They separate "the tool helps" from "Claude's decision helps".
 
 **Agent**: `claude -p --output-format json --model claude-opus-5-5`, called from Slurm compute nodes in an empty temp
 directory. Every prompt, raw response, applied action, latency and token count is logged in `results/agent_logs/*.jsonl`.
@@ -120,42 +193,86 @@ scored manifest):
 counts.
 
 **Hardware.** NVIDIA A100 80GB (DSI Slurm `general` partition), one GPU per seed. Python 3.12.3, torch 2.15.0+cu132,
-and `TORCHDYNAMO_DISABLE=1` (no compile). Each training run takes about 18 s. A main-run Claude decision averages 7.6 s and about 25k tokens, mostly cached context.
+and `TORCHDYNAMO_DISABLE=1` (no compile). Each training run takes about 18 s. A main-run Claude decision averages 8.0 s and about 27k tokens (v3), mostly cached context.
+In v3, seeds 0–8 ran on A100 nodes and reproduced v2 bit-for-bit for all static and frozen arms. Seed 9 was scheduled on an A40 node (g005),
+so its numbers differ slightly from v2 (for example static_adamw −0.14 pp, static_muon +0.50 pp). All arms of a seed run in the
+same job on the same GPU, so paired comparisons are unaffected.
 
 ## 5. Results (validation split, not the scored test metric)
 
-### 5.1 Main experiment: tuned start (10 paired seeds, budget 675k examples/run)
+### 5.1 Main experiment: tuned start, v3 (10 paired seeds, budget 675k examples/run)
 Validation accuracy in %. The paired columns are `claude_agent` minus arm, in pp, with t-based 95% CIs. Source:
 `results/analysis.json`.
 
 | Arm | Val acc (mean ± sd) | Paired Δ (Claude − arm) [95% CI] | p | W/T/L |
 |---|---|---|---|---|
-| `claude_agent` | 92.38 ± 0.18 | – | – | – |
-| `frozen_agent` | 92.38 ± 0.18 | +0.00 [+0.00, +0.00] | 1 | 0/10/0 |
-| `static_adamw` | 92.38 ± 0.18 | +0.00 [+0.00, +0.00] | 1 | 0/10/0 |
-| `static_sgd_momentum` | 91.73 ± 0.26 | +0.65 [+0.44, +0.86] | 7e-05 | 10/0/0 |
-| `static_lion` | 89.24 ± 0.36 | +3.13 [+2.90, +3.37] | 2e-10 | 10/0/0 |
-| `static_muon` | 92.39 ± 0.20 | −0.01 [−0.22, +0.19] | 0.88 | 5/0/5 |
-| `rule_based` | 92.37 ± 0.19 | +0.01 [−0.01, +0.03] | 0.37 | 2/7/1 |
-| `random_controller` | 89.42 ± 3.96 | +2.96 [+0.15, +5.76] | 0.04 | 8/0/2 |
-| `best_val_checkpoint` | 92.38 ± 0.18 | −0.00 [−0.01, +0.00] | 0.34 | 0/9/1 |
-| `claude_agent_no_ckpt` | 92.38 ± 0.18 | +0.00 [+0.00, +0.00] | 1 | 0/10/0 |
+| `claude_agent` | 92.39 ± 0.22 | – | – | – |
+| `frozen_agent` | 92.36 ± 0.18 | +0.03 [−0.02, +0.07] | 0.24 | 6/2/2 |
+| `static_adamw` | 92.36 ± 0.18 | +0.03 [−0.02, +0.07] | 0.24 | 6/2/2 |
+| `static_sgd_momentum` | 91.70 ± 0.26 | +0.69 [+0.46, +0.93] | 9e-05 | 10/0/0 |
+| `static_lion` | 89.23 ± 0.35 | +3.15 [+2.91, +3.39] | 3e-10 | 10/0/0 |
+| `static_muon` | 92.44 ± 0.25 | −0.05 [−0.31, +0.21] | 0.66 | 4/0/6 |
+| `rule_based` | 92.35 ± 0.18 | +0.03 [−0.01, +0.08] | 0.13 | 7/2/1 |
+| `random_controller` | 91.10 ± 1.57 | +1.29 [+0.10, +2.48] | 0.04 | 7/0/3 |
+| `best_val_checkpoint` | 92.36 ± 0.17 | +0.02 [−0.02, +0.07] | 0.27 | 6/2/2 |
+| `claude_agent_no_ckpt` | 92.40 ± 0.21 | −0.01 [−0.03, +0.01] | 0.30 | 1/6/3 |
 
-Agent behaviour:
+Agent behaviour (v2 in parentheses):
 
 | | `claude_agent` | `claude_agent_no_ckpt` |
 |---|---|---|
-| Decisions logged | 70 | 60 |
-| Non-default fraction | 0.0 | 0.0 |
+| Decisions logged | 70 (70) | 70 (60; v3 logs a final decision when averaging is on) |
+| Non-default fraction | **0.271** (0.0) | 0.257 (0.0) |
+| Action types | continue 51, set_averaging 10, final averaging 9 | continue 52, set_averaging 10, final averaging 8 |
+| Seeds enabling averaging / finalising on it | 10 / 9 | 10 / 8 |
+| When enabled | 15%: 2 seeds, 30%: 5, 45%: 3 | 15%: 2, 30%: 7, 45%: 1 |
 | Probes requested | 0 | 0 |
-| Mean latency / tokens per decision | 7.6 s / 25.3k | 7.0 s / 25.1k |
+| Mean latency / tokens per decision | 8.0 s / 26.8k | 7.7 s / 26.2k |
+| Mean Δ vs frozen when final = averaging / current | +0.029 pp (n=9) / 0.0 (n=1) | +0.045 (n=8) / 0.0 (n=2) |
 
-The static AdamW, SGD, Lion and Muon runs are bit-identical to v1, because training is deterministic per seed. The
-`claude_agent` behaviour also repeated v1 (50/50 `continue`) under the new prompt and with more decision points.
+Per-seed `claude_agent` − frozen (pp, val): +0.04, −0.04, +0.04, 0 (kept current), 0, −0.06, +0.18, +0.02, +0.02, +0.06.
+`random_controller` used `set_averaging` in 7/10 seeds but never returned the average (its random final choices fell
+elsewhere). Its large loss comes from random optimizer switches and rollbacks.
+
+**How Claude decided** (quotes from `results/agent_logs/claude_agent_seed*.jsonl`):
+- *Enabling (seed 6, 15%):* "I'll turn on a free EMA shadow average (horizon about 100 steps). It doesn't change the main
+  line, and every later report will show its validation accuracy at no cost, so I can decide near the end whether to use
+  it as the final model."
+- *Declining (seed 3, final):* "0.9252 vs 0.9248, a gap of 2 images, which is well within noise … the linear decay to 0
+  already gives an implicit tail average, so a 100-step EMA over weights trained at tiny LRs adds little … I'll return the
+  cleaner end-of-schedule model."
+- *Accepting on lower loss (seed 1, final):* "The accuracy gap is 0.0004 … which is noise. The EMA's validation loss is
+  about 0.006 lower, which is the more stable signal … the lower loss tips me to the free EMA option."
+- Claude never ran `averaging_eval`. It reasoned that the budget was fully spent at the end, since it never reserved
+  `end_frac`, and that the free readout was enough.
+
+### 5.1b Tool vs decision: fixed-rule averaging diagnostics (v3, 10 paired seeds, not scored)
+
+| Diagnostic arm (frozen + fixed rule) | Val acc | Δ vs frozen [95% CI] | W/T/L | Δ vs static Muon |
+|---|---|---|---|---|
+| `frozen_ema_diag` (EMA 0.99 from 75%, averaged BN) | 92.40 | +0.040 [−0.005, +0.085] | 7/1/2 | −0.04 |
+| `frozen_ema_diag_bnrecompute` (same, BN recomputed) | 92.34 | −0.022 [−0.095, +0.051] | 4/1/5 | −0.10 |
+| `frozen_swa_diag` (SWA/5 from 75%, averaged BN) | 92.33 | −0.034 [−0.100, +0.032] | 3/2/5 | −0.11 |
+| `frozen_swa_diag_bnrecompute` | 92.36 | −0.000 [−0.125, +0.125] | 5/0/5 | −0.08 |
+| `frozen_ema_diag_d0.995_at0.6` | 92.34 | −0.018 [−0.067, +0.031] | 4/0/6 | −0.10 |
+| `frozen_ema_diag_d0.999_at0.45` | 91.11 | −1.254 [−1.401, −1.107] | 0/0/10 | −1.33 |
+| **`claude_agent`** (for reference) | 92.39 | +0.026 [−0.021, +0.073] | 6/2/2 | −0.05 |
+
+![averaging](figures/averaging_tool_vs_decision.png)
+
+Reading:
+1. **The tool.** At best it gives about +0.04 pp on this schedule. The best fixed rule is a short EMA at the end with
+   averaged BN. Long horizons are harmful, because the average drags in weights from the high-LR phase.
+2. **BN recompute.** It removes the small benefit for EMA (−0.06 pp relative to averaged BN). For SWA the effect is mixed.
+3. **Claude's decision.** It lands where the best fixed rule lands: +0.03 vs +0.04, a difference well inside noise. It
+   picked the good horizon (100 steps) and avoided the bad ones. Its validation-based "keep current" in 1/10 seeds did
+   not add measurable value.
 
 ![curves](figures/cifar10_val_curves_and_gains.png)
 
-### 5.2 D2: untuned starts (5 paired seeds each)
+The v2 main-experiment numbers (Claude inert, 70/70 `continue`) are in `results/v2_previous/analysis.json`.
+
+### 5.2 D2: untuned starts (5 paired seeds each; v2 harness, NOT re-run in v3)
 
 | Start | Claude | Frozen | Rule | Claude − frozen [95% CI], W/L | Claude − static AdamW / Muon | Claude actions | Probe compute |
 |---|---|---|---|---|---|---|---|
@@ -173,19 +290,31 @@ crashed validation to 0.18. At the next decision a 30-step Muon probe again look
 on SGD.
 
 ## 6. Analysis & Discussion
+- **v3: was the v2 inertia rational?** Yes. Claude explained in v2 that no lever was low-risk and evidence-checkable. When
+  given one (free, shadow-only, with a free validation readout), it adopted it at an early decision in 10/10 seeds without
+  being told to. It then used the readout to choose the final model, including declining it once when the evidence was a
+  tie. Its stated reasoning matches the diagnostics: decay-to-zero already performs implicit tail averaging, so a short
+  EMA adds little.
+- **v3: did it pay off?** Barely: +0.03 pp on validation (n.s.), close to the best fixed averaging rule. On this tuned
+  recipe the averaging lever is worth less than the ±0.2 pp seed-to-seed noise of the AdamW-vs-Muon comparison. H1 and
+  H2 therefore remain unsupported on the tuned start. H3 (non-inert, better than random) is now supported on the tuned
+  start too.
+- **Selecting on 5k validation is noisy.** Most per-seed EMA-vs-current gaps are 1–4 validation images. Claude correctly
+  called these "noise" and fell back on val loss as a tiebreaker. That pick is a mild, reasonable prior, not evidence.
 - **H1 (beat the best static optimizer at equal compute): not supported.** On the tuned start the agent reproduces
-  static AdamW exactly. AdamW and Muon are statistically tied (±0.2 pp), so the ranking against the "best static" arm is
+  static AdamW exactly in v2, and within +0.03 pp of it in v3. AdamW and Muon are statistically tied (±0.2 pp), so the ranking against the "best static" arm is
   a coin flip.
 - **H2 (agent decisions add value over the frozen harness): not supported on the tuned start, supported on untuned
   starts.**
-  - Tuned start: gain exactly 0, because no non-default actions were taken.
+  - Tuned start: gain exactly 0 in v2, because no non-default actions were taken. In v3 it is +0.03 pp (n.s.), from
+    in-run averaging.
   - D2b: +0.98 pp, 5/5 seeds, p = 0.003.
   - D2a: +3.5 pp in v1, and +0.37 pp (n.s.) in v2.
   The rule-based controller never helps: halving the LR on a plateau is the wrong move when the LR is too low.
 - **H3 (Claude is not inert, unlike the earlier Qwen-7B controller): supported conditionally.** Claude intervenes
-  decisively when the report reveals a gap to the sweep table, and abstains otherwise. On the tuned start this abstention
-  was correct relative to what random actions (−3 pp) and the rule controller (±0) achieve. But a stronger *no-op*
-  baseline would be needed to rule out that some intervention could have helped there.
+  decisively when the report reveals a gap to the sweep table, and abstains otherwise. On the tuned start, the v2
+  abstention was correct relative to random actions (−3 pp) and the rule controller (±0). In v3 the fixed-rule averaging
+  diagnostics confirm that the best available free intervention was worth only about +0.04 pp.
 - **Prompting for evidence changed behaviour, but not on the tuned start.** The v2 prompt raised probe use in D2a from 0 to
   25 of 35 decisions, and did not change the tuned-start decisions: Claude repeatedly argued that probes are uninformative
   there. In D2a the probes were *actively misleading*. A ≤40-step look-ahead after an optimizer switch shows the
@@ -202,6 +331,13 @@ on SGD.
   realistic scales, but larger than an 18-s training run here.
 
 ## 7. Limitations
+- v3 changes the harness, not the agent: the averaging lever exists only from v3 on, and a v2→v3 behavioural comparison
+  confounds "new lever" with nothing else, since the prompt only gained the lever's documentation. D2 untuned starts were
+  **not re-run** with v3 (optional, unscored, skipped to keep the session short). Their numbers in §5.2 are from v2.
+- The free `bn:"averaged"` final is a deviation from the proposal, made after the smoke test and before the main run (§4).
+  Claude never used the charged recompute path or the `averaging_eval` probe in the main run, so those paths are tested only
+  by the smoke test and the diagnostic arms.
+- Seed 9 ran on an A40, the other seeds on A100. Pairing within a seed is intact.
 - There is one small CNN with a 15-epoch budget, and the tuned recipe leaves almost no headroom (about 0.1–0.2 pp). Settings
   with more instability or longer runs might reward intervention more.
 - The D2 conditions have only 5 seeds each. D2a's v1 vs v2 comparison confounds the prompt change with the number of
@@ -219,6 +355,12 @@ on SGD.
 - No PBT or greedy-branching non-LLM controller was included.
 
 ## 8. Conclusions & Next Steps
+**v3 addendum.** Given a free, verifiable in-run averaging lever, Claude stopped being inert: it enabled averaging in 10/10
+seeds and returned the EMA in 9/10, for a non-default fraction of 0.27. The lever itself is worth only about +0.03–0.04 pp
+on this decay-to-zero recipe, so the gain over frozen (+0.03 pp, n.s.) and over static Muon (−0.05 pp) stay within noise.
+The decomposition shows Claude doing about as well as the best fixed averaging rule. It is not better than that rule, and
+it avoids the harmful long-horizon variants.
+
 Claude as an in-run optimizer controller is a conservative, competent practitioner. On a tuned CIFAR-10 recipe it
 abstains, across 70/70 decisions and two prompt versions, so it matches but does not beat tuned AdamW/Muon at equal
 compute. From untuned starts it reliably spots LR mis-specification and repairs it: +1.0 pp (D2b) and +3.5 pp (D2a v1)
@@ -233,6 +375,18 @@ biased against optimizer switches. Next steps:
 - `src/cifar_model.py` is the scorer interface. `src/harness.py` holds the trainer, optimizers, compute accounting,
   actions and probes. `src/run_arms.py` handles tuning, arms, the Claude agent and D2. `src/collect.py` builds the
   manifest, analysis and figures, and `src/verify_ckpts.py` checks checkpoints.
+- **v3 jobs:**
+  - smoke #1: 2342468 (all checks passed; Claude enabled EMA and declined it after an exact probe);
+  - tune re-run: 2342469 (identical tuned LRs and val);
+  - BN check: 2342474;
+  - smoke #2: 2342475. Its checks passed and Claude finalised on the free EMA, but the job is marked FAILED: a log-writer
+    bug (`json.dumps(..., probes=…)`) crashed only the decision-log write, and it was fixed before the main run.
+  - main array (all scored arms + diagnostics): 2342477;
+  - collect + verify: 2342489 and 2342490. Both give 100/100 checkpoints reloading on CUDA and CPU with matching val
+    accuracy, and every `compute_used` ≤ 675,000.
+
+  Scripts are `scripts/slurm/{smoke_v3,bn_check,seeds,post,tune}.sbatch` plus `submit.sh`/`record.sh`, with smoke code in
+  `scripts/smoke/`.
 - Slurm scripts are `scripts/slurm/{tune,seeds,misspec,misspec_adamw_default,verify}.sbatch`. v2 jobs:
   - tune: 2342402;
   - main: 2342441;
@@ -246,7 +400,9 @@ biased against optimizer switches. Next steps:
   - `results/ckpt/*.pt` (git-ignored, regenerated in this session);
   - `results/agent_logs/*.jsonl`;
   - `results/runs/`, `results/tuning/`, `results/misspec*/` and `results/analysis.json`;
-  - `results/v1_previous/` (archived v1 logs).
+  - `results/v1_previous/` and `results/v2_previous/` (archived v1/v2 logs);
+  - `results/diagnostics/` (v3 fixed-rule averaging arms; checkpoints in `results/diagnostics/ckpt/`);
+  - `results/smoke_v3/` (smoke checks, BN check).
 
 ## References
 Jordan et al., airbench and Muon. Chen et al. 2023, Lion. Loshchilov & Hutter, AdamW. Interactive Training (2025). LLMZero.

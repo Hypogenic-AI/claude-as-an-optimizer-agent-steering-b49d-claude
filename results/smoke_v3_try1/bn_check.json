@@ -1,0 +1,23 @@
+[
+ {
+  "seed": 1000,
+  "current_running_bn": 0.9251999855041504,
+  "current_recomputed_bn": 0.9253999590873718,
+  "ema_averaged_bn": 0.9264000058174133,
+  "ema_recomputed_bn": 0.9247999787330627
+ },
+ {
+  "seed": 1001,
+  "current_running_bn": 0.9233999848365784,
+  "current_recomputed_bn": 0.9228000044822693,
+  "ema_averaged_bn": 0.9246000051498413,
+  "ema_recomputed_bn": 0.9231999516487122
+ },
+ {
+  "seed": 1002,
+  "current_running_bn": 0.9273999929428101,
+  "current_recomputed_bn": 0.9269999861717224,
+  "ema_averaged_bn": 0.9264000058174133,
+  "ema_recomputed_bn": 0.9261999726295471
+ }
+]
