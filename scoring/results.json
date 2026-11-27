@@ -1,32 +1,32 @@
 {
   "properties": {
     "agent_test_accuracy": {
-      "value": 0.9384,
+      "value": 0.93928,
       "direction": "max",
       "target": 0.94,
       "satisfied": false,
-      "gap": -0.0015999999999999348
+      "gap": -0.0007199999999999429
     },
     "gain_vs_best_static_ci_low_pp": {
-      "value": 0.03155508478884356,
+      "value": 0.021808598064185142,
       "direction": "max",
       "target": 0.0,
       "satisfied": true,
-      "gap": 0.03155508478884356
+      "gap": 0.021808598064185142
     },
     "gain_vs_frozen_agent_pp": {
-      "value": 0.23000000000000242,
+      "value": 0.3180000000000016,
       "direction": "max",
       "target": 0.15,
       "satisfied": true,
-      "gap": 0.08000000000000243
+      "gap": 0.16800000000000162
     },
     "agent_nondefault_action_fraction": {
-      "value": 0.375,
+      "value": 0.5375,
       "direction": "max",
       "target": 0.2,
       "satisfied": true,
-      "gap": 0.175
+      "gap": 0.33749999999999997
     }
   },
   "overall_satisfied": false,
@@ -50,61 +50,61 @@
         "arm": "claude_agent",
         "seed": 0,
         "status": "ok",
-        "test_acc": 0.9401
+        "test_acc": 0.9406
       },
       {
         "arm": "claude_agent",
         "seed": 1,
         "status": "ok",
-        "test_acc": 0.9373
+        "test_acc": 0.9423
       },
       {
         "arm": "claude_agent",
         "seed": 2,
         "status": "ok",
-        "test_acc": 0.9383
+        "test_acc": 0.9368
       },
       {
         "arm": "claude_agent",
         "seed": 3,
         "status": "ok",
-        "test_acc": 0.9387
+        "test_acc": 0.9398
       },
       {
         "arm": "claude_agent",
         "seed": 4,
         "status": "ok",
-        "test_acc": 0.9369
+        "test_acc": 0.9391
       },
       {
         "arm": "claude_agent",
         "seed": 5,
         "status": "ok",
-        "test_acc": 0.9375
+        "test_acc": 0.9369
       },
       {
         "arm": "claude_agent",
         "seed": 6,
         "status": "ok",
-        "test_acc": 0.9368
+        "test_acc": 0.9378
       },
       {
         "arm": "claude_agent",
         "seed": 7,
         "status": "ok",
-        "test_acc": 0.941
+        "test_acc": 0.9378
       },
       {
         "arm": "claude_agent",
         "seed": 8,
         "status": "ok",
-        "test_acc": 0.9383
+        "test_acc": 0.9425
       },
       {
         "arm": "claude_agent",
         "seed": 9,
         "status": "ok",
-        "test_acc": 0.9391
+        "test_acc": 0.9392
       },
       {
         "arm": "frozen_agent",
@@ -481,14 +481,12 @@
       {
         "arm": "random_controller",
         "seed": 2,
-        "status": "ok",
-        "test_acc": 0.9378
+        "status": "not_evaluated: scorer time budget exhausted"
       },
       {
         "arm": "random_controller",
         "seed": 3,
-        "status": "ok",
-        "test_acc": 0.9378
+        "status": "not_evaluated: scorer time budget exhausted"
       },
       {
         "arm": "random_controller",
@@ -635,14 +633,14 @@
     ],
     "n_paired_seeds": 10,
     "arm_mean_test_acc": {
-      "claude_agent": 0.9384,
+      "claude_agent": 0.93928,
       "frozen_agent": 0.9360999999999999,
       "static_adamw": 0.93698,
       "static_sgd_momentum": 0.93383,
       "static_lion": 0.91344,
       "static_muon": 0.93449,
       "rule_based": 0.93602,
-      "random_controller": 0.93615
+      "random_controller": 0.9345
     },
     "best_static_arm": "static_adamw",
     "static_arm_mean_acc": {
@@ -651,52 +649,52 @@
       "static_lion": 0.91344,
       "static_muon": 0.93449
     },
-    "gain_vs_best_static_mean_pp": 0.14200000000000101,
+    "gain_vs_best_static_mean_pp": 0.2300000000000002,
     "gain_vs_best_static_ci95_pp": [
-      0.03155508478884356,
-      0.25244491521115847
+      0.021808598064185142,
+      0.4381914019358153
     ],
     "gain_vs_best_static_per_seed_pp": {
-      "0": 0.35000000000000586,
-      "1": 0.26000000000000467,
-      "2": 0.0400000000000067,
-      "3": 0.11999999999999789,
-      "4": 0.18999999999999018,
-      "5": -0.04999999999999449,
-      "6": -0.09000000000000119,
-      "7": 0.36999999999999256,
-      "8": 0.11999999999999789,
-      "9": 0.11000000000001009
+      "0": 0.40000000000000036,
+      "1": 0.7600000000000051,
+      "2": -0.10999999999999899,
+      "3": 0.22999999999999687,
+      "4": 0.40999999999999925,
+      "5": -0.10999999999999899,
+      "6": 0.009999999999998899,
+      "7": 0.04999999999999449,
+      "8": 0.539999999999996,
+      "9": 0.12000000000000899
     },
     "gain_vs_frozen_ci95_pp": [
-      0.14692302220230075,
-      0.3130769777977041
+      0.14095283629495964,
+      0.4950471637050436
     ],
     "gain_vs_frozen_per_seed_pp": {
-      "0": 0.15000000000000568,
-      "1": 0.050000000000005596,
-      "2": 0.14000000000000679,
-      "3": 0.31999999999999806,
-      "4": 0.13999999999999568,
-      "5": 0.37000000000000366,
-      "6": 0.19000000000000128,
-      "7": 0.31999999999999806,
-      "8": 0.40000000000000036,
-      "9": 0.22000000000000908
+      "0": 0.20000000000000018,
+      "1": 0.550000000000006,
+      "2": -0.009999999999998899,
+      "3": 0.42999999999999705,
+      "4": 0.36000000000000476,
+      "5": 0.30999999999999917,
+      "6": 0.29000000000000137,
+      "7": 0.0,
+      "8": 0.8199999999999985,
+      "9": 0.23000000000000798
     },
     "agent_decisions_total": 80,
-    "agent_decisions_nondefault": 30,
+    "agent_decisions_nondefault": 43,
     "agent_action_type_counts": {
       "set_lr": 10,
-      "continue": 50,
+      "set_regularization": 10,
+      "continue": 37,
       "set_averaging": 10,
-      "average": 6,
-      "set_regularization": 3,
-      "set_schedule": 1
+      "set_schedule": 4,
+      "average": 9
     },
-    "agent_tokens_total": 2446709.0,
-    "agent_latency_s_total": 603.8599999999998,
+    "agent_tokens_total": 2555231.0,
+    "agent_latency_s_total": 670.3699999999998,
     "agent_seeds_missing_valid_log": [],
-    "scorer_elapsed_s": 448.9
+    "scorer_elapsed_s": 440.4
   }
 }

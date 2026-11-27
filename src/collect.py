@@ -220,10 +220,31 @@ def main():
                             gain_vs_frozen_pp=round(100 * (r["val_acc"] - runs[("frozen_agent", s)]["val_acc"]), 3)
                             if ("frozen_agent", s) in runs else None,
                             gain_vs_scripted_table_lr_pp=round(100 * (r["val_acc"] - allr[("scripted_table_lr", s)]["val_acc"]), 3)
-                            if ("scripted_table_lr", s) in allr else None))
+                            if ("scripted_table_lr", s) in allr else None,
+                            gain_vs_frozen_cutout_diag_pp=round(100 * (r["val_acc"] - allr[("frozen_cutout_diag", s)]["val_acc"]), 3)
+                            if ("frozen_cutout_diag", s) in allr else None))
+            ons = [e for e in ev if (e.get("cutout") or 0) > 0]
+            per[-1]["first_cutout_on"] = ons[0] if ons else None
         used = [p for p in per if p["set_regularization"]]
+        on = [p for p in per if p["first_cutout_on"]]
+        early = [p for p in on if p["first_cutout_on"]["frac"] <= 0.15 + 1e-6]
+        grp = lambda sel, k: (lambda g: dict(n=len(g), mean=round(float(np.mean(g)), 3) if g else None))(
+            [p[k] for p in per if sel(p) and p[k] is not None])
+        cut_vals, ls_vals = {}, {}
+        for p in on:
+            c = str(p["first_cutout_on"]["cutout"]); cut_vals[c] = cut_vals.get(c, 0) + 1
+        for p in per:
+            l = str(p["final_label_smoothing"]); ls_vals[l] = ls_vals.get(l, 0) + 1
+        # v7: usage + timing summary (pre-registered hypothesis: cutout on at the 5% or 15% decision in >= 8/10 seeds)
         return dict(per_seed=per, n_seeds_used=len(used), n_actions=sum(len(p["set_regularization"]) for p in per),
-                    first_use_fracs=[p["set_regularization"][0]["frac"] for p in used])
+                    first_use_fracs=[p["set_regularization"][0]["frac"] for p in used],
+                    n_seeds_cutout_on=len(on), n_seeds_cutout_on_by_15pct=len(early),
+                    first_cutout_on_fracs=[p["first_cutout_on"]["frac"] for p in on],
+                    first_cutout_values=cut_vals, final_label_smoothing_values=ls_vals,
+                    gain_vs_frozen_cutout_diag_by_group=dict(
+                        cutout_by_15pct=grp(lambda p: p in early, "gain_vs_frozen_cutout_diag_pp"),
+                        cutout_later=grp(lambda p: p in on and p not in early, "gain_vs_frozen_cutout_diag_pp"),
+                        no_cutout=grp(lambda p: p not in on, "gain_vs_frozen_cutout_diag_pp")))
     an["regularization"] = {a: reg_block(a, runs) for a in ["claude_agent", "claude_agent_no_ckpt", "random_controller"]}
     tsr_ = load("results/diagnostics/runs")
     if tsr_:
@@ -243,23 +264,31 @@ def main():
     dec = {}
     for a, b in [("claude_agent", "frozen_agent"), ("claude_agent", "scripted_table_lr"), ("claude_agent", "frozen_cutout_diag"),
                  ("scripted_table_lr", "frozen_agent"), ("frozen_cutout_diag", "scripted_table_lr"),
-                 ("frozen_cutout_diag", "frozen_agent"), ("claude_agent", "static_adamw"), ("frozen_cutout_diag", "static_adamw")]:
+                 ("frozen_cutout_diag", "frozen_agent"), ("claude_agent", "static_adamw"), ("frozen_cutout_diag", "static_adamw"),
+                 ("claude_agent_no_ckpt", "frozen_agent"), ("claude_agent_no_ckpt", "scripted_table_lr"),
+                 ("claude_agent_no_ckpt", "frozen_cutout_diag")]:
         ss = [s for s in seeds if (a, s) in allr and (b, s) in allr]
         if len(ss) >= 2:
             dec[f"{a} - {b}"] = paired(a, b, allr, ss)
     an["decomposition"] = dec
+    # v7: offline regularisation pilot shown to Claude (tuning seed 1000, validation only)
+    if os.path.exists("results/tuning/reg_pilot.json"):
+        rp = json.load(open("results/tuning/reg_pilot.json"))
+        an["reg_pilot"] = dict(seed=rp["seed"], runs=[{k: r[k] for k in ("cutout", "label_smoothing", "from_frac", "val_acc",
+                                                                         "val_loss", "final_acc_gap")} for r in rp["runs"]])
 
     # v5: comparison with archived v3 (15 ep, flip-only TTA, tuned start) and v4 (30 ep, 6-view TTA, tuned start) runs
-    prev = {v: json.load(open(f"results/{v}_previous/analysis.json")) for v in ("v3", "v4", "v5")
+    prev = {v: json.load(open(f"results/{v}_previous/analysis.json")) for v in ("v3", "v4", "v5", "v6")
             if os.path.exists(f"results/{v}_previous/analysis.json")}
     if prev:
         cur = dict(arms=an["arms"], paired_vs_claude=an["paired_vs_claude"], actions=an["actions"])
-        allv = {**prev, "v6": cur}
+        allv = {**prev, "v7": cur}
         an["versions"] = dict(
             note="validation means (pp). v3: 675k budget, flip-only TTA, start = tuned 15-ep optimum; v4: 1.35M budget, "
                  "6-view TTA, start = tuned 30-ep optimum (AdamW 8e-3); v5: 1.35M budget, 4-view TTA, 8 decisions, "
                  "start = 15-ep recipe transferred to 30 ep (AdamW 4e-3), statics tuned at 30 ep; v6: v5 + set_regularization "
-                 "(cutout / label smoothing) action + free train-subset generalisation-gap readout.",
+                 "(cutout / label smoothing) action + free train-subset generalisation-gap readout; v7: v6 + offline regularisation "
+                 "pilot table (seed 1000, validation) in the Claude prompt.",
             arms={a: {v: allv[v]["arms"].get(a, {}).get("mean") for v in allv} for a in ARM_ORDER},
             claude_vs_frozen_pp={v: (allv[v]["paired_vs_claude"].get("frozen_agent") or {}).get("mean_pp") for v in allv},
             nondefault_fraction={v: allv[v]["actions"]["claude_agent"].get("nondefault_fraction") for v in allv})

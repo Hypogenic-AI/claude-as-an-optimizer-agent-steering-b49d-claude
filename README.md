@@ -5,7 +5,18 @@ training better than tuned static optimizers at equal total compute. It sees cur
 and can switch optimizers, change LR/WD/schedule, roll back or branch, average checkpoints, stop, and run probes.
 Full details are in [REPORT.md](REPORT.md).
 
-## Key findings (5k validation split; test accuracy is measured by the external scorer). This is the v6 run, with all checkpoints regenerated.
+## Key findings (5k validation split; test accuracy is measured by the external scorer). This is the v7 run, with all checkpoints regenerated.
+- **v7 adds one piece of information to v6.** It is a pre-computed, validation-only **regularisation pilot table**
+  (tuning seed 1000, 9 configs of cutout / label smoothing / timing, full 30-epoch horizon). It is shown neutrally in
+  every Claude prompt. Actions, tools, start, budget and cadence are unchanged, and every non-Claude arm is
+  bit-identical to v6.
+- **Claude now uses the lever.** It set cutout 8 at the 15% decision in **10/10 seeds** (v6: 3/10, at 45–60%), after the
+  5% LR repair.
+- **Validation results.** 93.75: **+0.51 pp vs frozen** [0.33, 0.70] and **+0.58 vs `static_adamw`** [0.41, 0.75],
+  10/10. It is +0.09 [−0.11, 0.28] vs the scripted cutout rule, so the v6 decision gap is closed. Non-default fraction
+  0.54.
+- **Caveat.** As with the LR table in v5, this is Claude applying offline tuning evidence. Static arms were not tuned
+  over cutout.
 - **v6 adds one agent action and one readout to v5.** The action is `set_regularization` (cutout 0–16 px, label
   smoothing 0–0.3, free). The readout is a free per-epoch train-subset vs validation gap. Everything else is as in v5.
 - **Claude's result.** It reaches 93.43: **+0.20 pp vs frozen** [0.04, 0.35] and +0.26 vs `static_adamw` [0.00, 0.53].
@@ -50,7 +61,8 @@ Full details are in [REPORT.md](REPORT.md).
 uv venv .venv && uv sync
 sbatch --chdir=$PWD scripts/slurm/tune.sbatch            # LR sweeps -> results/tuning/tune_*.json
 sbatch --chdir=$PWD scripts/slurm/tune_merge.sbatch      # -> results/tuning/tuned.json
-sbatch --chdir=$PWD --qos=protected scripts/slurm/smoke_v6.sbatch   # v6 smoke checks (seed 1000) -> results/smoke_v6
+sbatch --chdir=$PWD --qos=protected scripts/slurm/reg_pilot.sbatch  # v7 regularisation pilot (seed 1000, val) -> results/tuning/reg_pilot.json
+sbatch --chdir=$PWD --qos=protected scripts/slurm/smoke_v7.sbatch   # v7 smoke checks (seed 1000) -> results/smoke_v7
 sbatch --chdir=$PWD scripts/slurm/seeds.sbatch           # 10 arms x 10 seeds (+ scripted_table_lr, frozen_cutout_diag, claude_tuned_start diagnostics) -> results/ckpt, runs, agent_logs, diagnostics
 sbatch --chdir=$PWD scripts/slurm/misspec.sbatch         # D2a SGD lr 0.02 start -> results/misspec
 sbatch --chdir=$PWD scripts/slurm/misspec_adamw_default.sbatch   # D2b -> results/misspec_adamw_default

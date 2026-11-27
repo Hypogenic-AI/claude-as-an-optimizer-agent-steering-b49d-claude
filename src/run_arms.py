@@ -3,6 +3,7 @@
 Usage:
   python src/run_arms.py tune                 # LR sweep per optimizer on the validation split (seed 1000)
   python src/run_arms.py seed <SEED>          # all arms for one paired seed
+  python src/run_arms.py reg_pilot [IDX,...]  # v7: regularisation pilot on tuning seed 1000 (validation only)
 """
 import json, os, random, re, subprocess, sys, tempfile, time
 import torch
@@ -19,6 +20,7 @@ MAX_PROBES = 3           # probes per decision point
 OUT = os.environ.get("RESULTS_DIR", "results")   # scored outputs; override only for smoke tests
 LOG = lambda *a: print(*a, flush=True)
 TUNED = os.environ.get("TUNED_PATH", "results/tuning/tuned.json")   # override only for the smoke test
+REG_PILOT = os.environ.get("REG_PILOT_PATH", "results/tuning/reg_pilot.json")   # v7: offline regularisation pilot table
 
 
 def run_static(data, seed, fam, lr, wd=None):
@@ -113,6 +115,22 @@ def make_scripted_policy(at_actions):
 # v6 diagnostics: decision 0 is the 5% point (DECISION_FRACS[0] == 0.05)
 SCRIPTED_TABLE_LR = {0: {"type": "set_lr", "base_lr": 8e-3}}                    # Claude's v5 main-line action only
 FROZEN_CUTOUT_DIAG = {0: {"type": "set_regularization", "cutout": 8, "base_lr": 8e-3}}   # same LR repair + cutout 8, both from 5%
+
+# v7 (pre-registered in planning.md): regularisation pilot grid on tuning seed 1000 (validation only). Every config follows
+# the trajectory Claude controls: transferred start -> base_lr 8e-3 at the 5% decision (index 0) -> regularisation setting.
+PILOT_LR = 8e-3
+_FRAC_IDX = {f: i for i, f in enumerate(H.DECISION_FRACS)}
+PILOT_GRID = ([dict(cutout=c, label_smoothing=0.2, from_frac=0.05) for c in H.CUTOUT_SIZES] +
+              [dict(cutout=8, label_smoothing=0.2, from_frac=0.3), dict(cutout=8, label_smoothing=0.2, from_frac=0.6)] +
+              [dict(cutout=8, label_smoothing=ls, from_frac=0.05) for ls in (0.1, 0.0)])
+
+
+def pilot_actions(cfg):
+    reg = {"type": "set_regularization", "cutout": cfg["cutout"], "label_smoothing": cfg["label_smoothing"]}
+    k = _FRAC_IDX[cfg["from_frac"]]
+    if k == 0:
+        return {0: dict(reg, base_lr=PILOT_LR)}            # single combined action at 5% (as frozen_cutout_diag)
+    return {0: {"type": "set_lr", "base_lr": PILOT_LR}, k: reg}
 
 
 def make_rule_policy():
@@ -288,6 +306,33 @@ if you then choose {"final":"averaging","bn":"recompute"} the BN recompute is re
 ANSWER = """Reply with a brief rationale (2-6 sentences) followed by ONE JSON object in a ```json fenced block."""
 
 
+_PILOT_CACHE = {}
+
+
+def load_pilot():
+    if "p" not in _PILOT_CACHE:
+        _PILOT_CACHE["p"] = json.load(open(REG_PILOT)) if os.path.exists(REG_PILOT) else None
+    return _PILOT_CACHE["p"]
+
+
+def pilot_block(prov):
+    """v7: neutral, compact rendering of the offline regularisation pilot (single tuning seed, validation only)."""
+    p = load_pilot()
+    if p is None:
+        return []
+    title = (f"Regularisation pilot (tuning seed {p['seed']}, validation, this {EPOCHS}-epoch budget; trajectory = "
+             f"current start -> base_lr {PILOT_LR:g} at 5% -> setting below; final = current model; single-seed pilot, "
+             "not charged to this run):")
+    if prov == PROV_TUNED:
+        title = (f"Regularisation pilot (tuning seed {p['seed']}, validation, this {EPOCHS}-epoch budget; NOTE: run from the "
+                 f"transferred-start trajectory adamw lr {START_TRANSFERRED['lr']:g} -> base_lr {PILOT_LR:g} at 5% -> setting "
+                 "below, not from this run's start; final = current model; single-seed pilot, not charged to this run):")
+    rows = ["  " + " | ".join(("cutout", "label_smoothing", "applied from", "val_acc", "val_loss"))]
+    for r in p["runs"]:
+        rows.append(f"  {r['cutout']} | {r['label_smoothing']:g} | {r['from_frac']:.0%} | {r['val_acc']:.4f} | {r['val_loss']:.4f}")
+    return [title, *rows]
+
+
 def report(tr, tuned, allow_ckpt, final, prov=PROV_TRANSFERRED):
     r = [f"## Run state  (decision point; compute used {tr.compute:,} / budget {tr.budget:,} = {tr.compute / tr.budget:.0%}, remaining {tr.remaining():,})",
          f"Batch size 500; 1 epoch = {H.EPOCH:,} examples. Model: airbench-style ResNet-less CNN (~2M params, BatchNorm, flip+translate aug).",
@@ -297,6 +342,7 @@ def report(tr, tuned, allow_ckpt, final, prov=PROV_TRANSFERRED):
          f"Tuned static recipes (tuned at this {EPOCHS}-epoch budget; peak lr found by validation sweep on tuning seed 1000, "
          "linear warmup 0.5 epoch then linear decay to 0 at budget end, default wd):",
          "  " + ", ".join(f"{f}: lr={v['lr']:g} wd={H.DEFAULT_WD[f]:g} (sweep val_acc {v['val_acc']:.4f})" for f, v in tuned.items()),
+         *pilot_block(prov),
          "", "## Per-epoch curve (main line)",
          "compute | epoch | optimizer | lr | train_loss | train_acc | val_loss | val_acc | mean_grad_norm"]
     for h in tr.history:
@@ -410,6 +456,8 @@ def memory_block(mem, tr):
 
 
 def make_claude_policy(tuned, run_name, memory=True, prov=PROV_TRANSFERRED):
+    if load_pilot() is None and not os.environ.get("REG_PILOT_OPTIONAL"):
+        raise FileNotFoundError(f"v7: regularisation pilot table {REG_PILOT} missing (run `run_arms.py reg_pilot` first)")
     mem = []
     SYS = system_prompt(prov)
     report_ = lambda tr, tuned, allow_ckpt, final: report(tr, tuned, allow_ckpt, final, prov)
@@ -532,6 +580,29 @@ def main():
         json.dump(tuned, open("results/tuning/tuned.json", "w"), indent=1)
         json.dump(dict(budget=H.BUDGET, tuning_seed=1000, grids=GRID), open("results/tuning/meta.json", "w"), indent=1)
         LOG(json.dumps({f: (v["lr"], v["val_acc"]) for f, v in tuned.items()}))
+        return
+    if mode == "reg_pilot":
+        # v7: offline regularisation pilot (tuning seed 1000, validation split only; not an evaluation seed, not charged).
+        idx = [int(i) for i in sys.argv[2].split(",")] if len(sys.argv) > 2 else list(range(len(PILOT_GRID)))
+        odir = os.environ.get("PILOT_DIR", "results/tuning/reg_pilot_parts"); os.makedirs(odir, exist_ok=True)
+        for i in idx:
+            cfg = PILOT_GRID[i]; t0 = time.time()
+            tr, _ = run_controlled(data, 1000, dict(START_TRANSFERRED), make_scripted_policy(pilot_actions(cfg)))
+            ev = H.evaluate(tr.model, data); te = H.evaluate_train_subset(tr.model, data)
+            assert tr.compute <= H.BUDGET
+            rec = dict(idx=i, **cfg, val_acc=round(ev["val_acc"], 4), val_loss=round(ev["val_loss"], 4),
+                       train_subset_acc=round(te["train_eval_acc"], 4), train_subset_loss=round(te["train_eval_loss"], 4),
+                       final_acc_gap=round(te["train_eval_acc"] - ev["val_acc"], 4),
+                       final_loss_gap=round(ev["val_loss"] - te["train_eval_loss"], 4),
+                       compute_used=int(tr.compute), events=tr.events, secs=round(time.time() - t0, 1))
+            json.dump(rec, open(f"{odir}/cfg{i}.json", "w"), indent=1)
+            LOG(json.dumps({k: rec[k] for k in ("idx", "cutout", "label_smoothing", "from_frac", "val_acc", "val_loss", "final_acc_gap", "secs")}))
+        parts = [json.load(open(f"{odir}/cfg{i}.json")) for i in range(len(PILOT_GRID)) if os.path.exists(f"{odir}/cfg{i}.json")]
+        if len(parts) == len(PILOT_GRID):
+            json.dump(dict(seed=1000, split="validation", budget=H.BUDGET, start=START_TRANSFERRED, lr_repair=dict(
+                type="set_lr", base_lr=PILOT_LR, at_frac=0.05), final="current", charged=False, runs=parts),
+                open(REG_PILOT, "w"), indent=1)
+            LOG(f"wrote {REG_PILOT}")
         return
     if mode == "misspec":
         # Direction D2: start from a deliberately mis-specified recipe (SGD-momentum, lr 10x below tuned).

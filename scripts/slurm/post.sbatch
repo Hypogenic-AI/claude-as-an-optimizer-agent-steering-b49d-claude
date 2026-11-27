@@ -1,6 +1,7 @@
 #!/bin/bash
 #SBATCH --job-name=post
 #SBATCH --partition=general
+#SBATCH --qos=protected
 #SBATCH --gres=gpu:1
 #SBATCH --constraint=a100
 #SBATCH --cpus-per-task=6

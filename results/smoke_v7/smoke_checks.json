@@ -1,0 +1,101 @@
+{
+ "frozen_eq_setreg_defaults": true,
+ "frozen_val": 0.9307999610900879,
+ "frozen_val_v6_smoke": 0.9307999610900879,
+ "frozen_matches_v6": true,
+ "pilot_n": 9,
+ "pilot_seed": 1000,
+ "pilot": [
+  {
+   "cutout": 0,
+   "label_smoothing": 0.2,
+   "from_frac": 0.05,
+   "val_acc": 0.9342,
+   "val_loss": 0.3953,
+   "final_acc_gap": 0.0658,
+   "compute_used": 1350000
+  },
+  {
+   "cutout": 4,
+   "label_smoothing": 0.2,
+   "from_frac": 0.05,
+   "val_acc": 0.9374,
+   "val_loss": 0.3888,
+   "final_acc_gap": 0.0626,
+   "compute_used": 1350000
+  },
+  {
+   "cutout": 8,
+   "label_smoothing": 0.2,
+   "from_frac": 0.05,
+   "val_acc": 0.9376,
+   "val_loss": 0.3811,
+   "final_acc_gap": 0.0622,
+   "compute_used": 1350000
+  },
+  {
+   "cutout": 12,
+   "label_smoothing": 0.2,
+   "from_frac": 0.05,
+   "val_acc": 0.9358,
+   "val_loss": 0.3779,
+   "final_acc_gap": 0.064,
+   "compute_used": 1350000
+  },
+  {
+   "cutout": 16,
+   "label_smoothing": 0.2,
+   "from_frac": 0.05,
+   "val_acc": 0.939,
+   "val_loss": 0.3735,
+   "final_acc_gap": 0.0596,
+   "compute_used": 1350000
+  },
+  {
+   "cutout": 8,
+   "label_smoothing": 0.2,
+   "from_frac": 0.3,
+   "val_acc": 0.9372,
+   "val_loss": 0.3787,
+   "final_acc_gap": 0.0626,
+   "compute_used": 1350000
+  },
+  {
+   "cutout": 8,
+   "label_smoothing": 0.2,
+   "from_frac": 0.6,
+   "val_acc": 0.9358,
+   "val_loss": 0.3799,
+   "final_acc_gap": 0.064,
+   "compute_used": 1350000
+  },
+  {
+   "cutout": 8,
+   "label_smoothing": 0.1,
+   "from_frac": 0.05,
+   "val_acc": 0.9364,
+   "val_loss": 0.2799,
+   "final_acc_gap": 0.0636,
+   "compute_used": 1350000
+  },
+  {
+   "cutout": 8,
+   "label_smoothing": 0.0,
+   "from_frac": 0.05,
+   "val_acc": 0.939,
+   "val_loss": 0.2333,
+   "final_acc_gap": 0.061,
+   "compute_used": 1350000
+  }
+ ],
+ "pilot_cfg0_eq_v6_scripted_table_lr": true,
+ "pilot_cfg2_eq_v6_frozen_cutout_diag": true,
+ "pilot_in_report": {
+  "transferred": true,
+  "tuned": true,
+  "no_ckpt": true
+ },
+ "tuned_label_honest": true,
+ "continue_sentence_kept": true,
+ "example_pilot_block": "NN (~2M params, BatchNorm, flip+translate aug).\nCurrent regularisation: label_smoothing 0.2, cutout 0 px (set_regularization).\nCurrent optimizer: adamw  current lr: 0  base (peak) lr of the current plan: 0.004  wd: 0.05  schedule: {\"lr0\": 0.004, \"t0\": 22500, \"t_end\": 1.0, \"shape\": \"linear\"}\nProvenance: the current recipe is the best LR from a 15-epoch sweep, reused at this 30-epoch budget; the static table below was tuned at this 30-epoch budget.\nTuned static recipes (tuned at this 30-epoch budget; peak lr found by validation sweep on tuning seed 1000, linear warmup 0.5 epoch then linear decay to 0 at budget end, default wd):\n  adamw: lr=0.008 wd=0.05 (sweep val_acc 0.9318), sgd_momentum: lr=0.2 wd=0.0005 (sweep val_acc 0.9292), lion: lr=0.0004 wd=0.5 (sweep val_acc 0.9128), muon: lr=0.4 wd=0 (sweep val_acc 0.9312)\nRegularisation pilot (tuning seed 1000, validation, this 30-epoch budget; trajectory = current start -> base_lr 0.008 at 5% -> setting below; final = current model; single-seed pilot, not charged to this run):\n  cutout | label_smoothing | applied from | val_acc | val_loss\n  0 | 0.2 | 5% | 0.9342 | 0.3953\n  4 | 0.2 | 5% | 0.9374 | 0.3888\n  8 | 0.2 | 5% | 0.9376 | 0.3811\n  12 | 0.2 | 5% | 0.9358 | 0.3779\n  16 | 0.2 | 5% | 0.9390 | 0.3735\n  8 | 0.2 | 30% | 0.9372 | 0.3787\n  8 | 0.2 | 60% | 0.9358 | 0.3799\n  8 | 0.1 | 5% | 0.9364 | 0.2799\n  8 | 0 | 5% | 0.9390 | 0.2333\n\n"
+}

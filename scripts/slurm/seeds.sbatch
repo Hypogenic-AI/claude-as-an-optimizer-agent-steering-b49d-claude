@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH --job-name=arms6
+#SBATCH --job-name=arms7
 #SBATCH --partition=general
 #SBATCH --gres=gpu:1
 #SBATCH --constraint=a100
@@ -9,8 +9,8 @@
 #SBATCH --array=0-9
 #SBATCH --output=dsi-slurm-artifacts/%A/slurm_%A_%a.out
 #SBATCH --error=dsi-slurm-artifacts/%A/slurm_%A_%a.err
-# v6 main array: all scored arms on seed $SLURM_ARRAY_TASK_ID + unscored diagnostics (scripted_table_lr, frozen_cutout_diag,
-# claude_tuned_start). --constraint=a100: same GPU type for every v5/v6 job.
+# v7 main array (needs results/tuning/reg_pilot.json for the Claude arms): all scored arms on seed $SLURM_ARRAY_TASK_ID + unscored diagnostics (scripted_table_lr, frozen_cutout_diag,
+# claude_tuned_start). --constraint=a100: same GPU type for every v5-v7 job. Stays on general (T15).
 nvidia-smi --query-gpu=name,memory.total --format=csv
 export TORCHDYNAMO_DISABLE=1
 S=$SLURM_ARRAY_TASK_ID

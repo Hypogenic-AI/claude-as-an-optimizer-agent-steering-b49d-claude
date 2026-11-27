@@ -1,0 +1,161 @@
+{
+ "n_rows": 8,
+ "actions": [
+  {
+   "type": "set_lr",
+   "base_lr": 0.008,
+   "lr_now": 0.007728813559322034
+  },
+  {
+   "type": "set_regularization",
+   "cutout": 8,
+   "label_smoothing": 0.0
+  },
+  {
+   "type": "continue"
+  },
+  {
+   "type": "set_averaging",
+   "mode": "ema",
+   "every": 1,
+   "decay": 0.995
+  },
+  {
+   "type": "continue"
+  },
+  {
+   "type": "set_schedule",
+   "shape": "linear",
+   "end_frac": 0.9963
+  },
+  {
+   "type": "continue"
+  },
+  {
+   "type": "average",
+   "final": "averaging",
+   "bn": "recompute",
+   "mode": "ema",
+   "every": 1,
+   "started_at_compute": 607500,
+   "n_snapshots": 1476,
+   "decay": 0.995,
+   "horizon_steps": 200,
+   "bn_recompute_charged": false
+  }
+ ],
+ "nondefault": [
+  true,
+  true,
+  false,
+  true,
+  false,
+  true,
+  false,
+  true
+ ],
+ "pilot_in_prompt": true,
+ "parsed": [
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true
+ ],
+ "probes": [
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [
+   {
+    "type": "averaging_eval",
+    "mode": "ema",
+    "every": 1,
+    "started_at_compute": 607500,
+    "n_snapshots": 1476,
+    "decay": 0.995,
+    "horizon_steps": 200,
+    "compute_charged": 5000,
+    "averaging_bn_recomputed_val_acc": 0.9404,
+    "averaging_bn_recomputed_val_loss": 0.228,
+    "averaging_bn_averaged_val_acc": 0.9372,
+    "averaging_bn_averaged_val_loss": 0.235,
+    "current_val_acc": 0.9376,
+    "current_val_loss": 0.2378
+   }
+  ]
+ ],
+ "tokens": [
+  26882,
+  27932,
+  28488,
+  29518,
+  30523,
+  31775,
+  32588,
+  66587
+ ],
+ "latency_s": [
+  6.57,
+  8.63,
+  6.06,
+  8.41,
+  6.54,
+  8.82,
+  7.79,
+  11.02
+ ],
+ "compute_used": 1350000,
+ "val_acc": 0.9404000043869019,
+ "events": [
+  {
+   "compute": 67500,
+   "type": "set_lr",
+   "base_lr": 0.008,
+   "lr_now": 0.007728813559322034
+  },
+  {
+   "compute": 202500,
+   "type": "set_regularization",
+   "cutout": 8,
+   "label_smoothing": 0.0
+  },
+  {
+   "compute": 405000,
+   "type": "continue"
+  },
+  {
+   "compute": 607500,
+   "type": "set_averaging",
+   "mode": "ema",
+   "every": 1,
+   "decay": 0.995
+  },
+  {
+   "compute": 810000,
+   "type": "continue"
+  },
+  {
+   "compute": 1012500,
+   "type": "set_schedule",
+   "shape": "linear",
+   "end_frac": 0.9963
+  },
+  {
+   "compute": 1215000,
+   "type": "continue"
+  }
+ ],
+ "reasons": [
+  "The static table was tuned at this 30-epoch budget, and it puts AdamW's best peak LR at 0.008. The current plan's 0.004 was carried over from a 15-epoch sweep, so it is probably too low for this longer budget. A short probe would understate the benefit of the higher LR because of short-horizon bias, so I'm not spending compute on one. The regularisation pilot also started from base_lr 0.008 at exactly this 5% point, and its baseline reached 0.9342. I'll raise the LR now. At the next decision I plan to add cutout (the pilot favours 8\u201316 px, possibly with lower label smoothing) and probably a...",
+  "Every cutout setting in the regularisation pilot beat the unchanged recipe (0.9358\u20130.9390 against 0.9342). Applying cutout late still gave nearly the full gain: 0.9372 from 30% against 0.9376 from 5%, so switching it on now at 15% should still pay off. The best exact configuration tested is cutout 8 with label smoothing 0, at 0.9390 with much lower validation loss. This is a single-seed pilot, so the ranking among cutout settings is noisy, but the direction is consistent. Changing regularisation costs no compute, and a 40-step look-ahead can't measure its effect, so I'm applying it directly...",
+  "Training is on track at 30% of budget: validation accuracy has risen steadily from 0.854 to 0.890 over the last three epochs. The peak learning rate now matches the 30-epoch tuned value (0.008), and the regularisation setting is the pilot's best (cutout 8, no label smoothing). The train\u2013val gap is growing (+0.052), but that is normal at this LR, and cutout's effect needs many more epochs to show. A 40-step probe can't measure LR or regularisation changes this far from the end, so probes would cost compute without telling us anything useful. A weight average is best started near the end of t..."
+ ]
+}

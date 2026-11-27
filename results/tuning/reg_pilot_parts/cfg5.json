@@ -1,0 +1,48 @@
+{
+ "idx": 5,
+ "cutout": 8,
+ "label_smoothing": 0.2,
+ "from_frac": 0.3,
+ "val_acc": 0.9372,
+ "val_loss": 0.3787,
+ "train_subset_acc": 0.9998,
+ "train_subset_loss": 0.1961,
+ "final_acc_gap": 0.0626,
+ "final_loss_gap": 0.1827,
+ "compute_used": 1350000,
+ "events": [
+  {
+   "compute": 67500,
+   "type": "set_lr",
+   "base_lr": 0.008,
+   "lr_now": 0.007728813559322034
+  },
+  {
+   "compute": 202500,
+   "type": "continue"
+  },
+  {
+   "compute": 405000,
+   "type": "set_regularization",
+   "cutout": 8,
+   "label_smoothing": 0.2
+  },
+  {
+   "compute": 607500,
+   "type": "continue"
+  },
+  {
+   "compute": 810000,
+   "type": "continue"
+  },
+  {
+   "compute": 1012500,
+   "type": "continue"
+  },
+  {
+   "compute": 1215000,
+   "type": "continue"
+  }
+ ],
+ "secs": 44.2
+}

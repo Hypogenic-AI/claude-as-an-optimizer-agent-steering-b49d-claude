@@ -285,3 +285,54 @@ Negative outcomes are reported as such: Claude declines the lever, or uses it an
 3. Delete stale ckpt/runs/agent_logs/diagnostics.
 4. `seeds.sbatch` array 0–9.
 5. `post` (collect + verify).
+
+## v7 pre-registered (AutoResearch attempt from node 8e19f31, 2026-11-27; written before any v7 result)
+
+**Why.** v6 left `agent_test_accuracy` (0.9384) 0.0016 short. The `set_regularization` lever is real: the scripted
+"base_lr 8e-3 + cutout 8 from 5%" rule (`frozen_cutout_diag`) gave +0.43 pp val vs frozen in 10/10 seeds. Claude used
+cutout in only 3/10 seeds, and only at 45–60%. Its stated reason was missing evidence ("gap is normal"; "≤40-step probes
+can't measure it"). In v5 it applied the table LR at 5% in 10/10 seeds, because it was shown a full-horizon tuning table.
+Hypothesis: Claude acts on slow levers when given offline full-horizon evidence.
+
+**Single change (INFORMATION axis, T4).** A pre-computed, validation-only regularisation pilot table is shown in every
+Claude arm's report. It plays the same role for cutout/label smoothing that the 30-epoch static LR table plays for LR.
+- Pilot: tuning seed **1000** only, validation split only, 30-epoch budget, same harness/predictor. Every pilot run follows
+  the trajectory Claude controls: transferred start (AdamW 4e-3) → `base_lr 8e-3` at the 5% decision → setting below
+  → final `current`. Grid (9 runs): cutout ∈ {0,4,8,12,16} from 5% (ls 0.2); cutout 8 from 30% and from 60% (ls 0.2);
+  cutout 8 from 5% with ls ∈ {0.1, 0.0}. Output `results/tuning/reg_pilot.json` (val acc, val loss, final train-subset
+  gap). Like the static sweep it is offline tuning and not charged to any run.
+- Prompt: a compact table "Regularisation pilot (tuning seed 1000, validation, this 30-epoch budget; trajectory = …)".
+  It is stated neutrally as a single-seed pilot, with no recommendation and no instruction to act. Everything else is
+  as in v6: "`continue` is right when the evidence does not favour a change", provenance, static table, decision
+  memory, gap readout, action/probe semantics. For `claude_tuned_start` the pilot is labelled as run from the
+  transferred-start trajectory.
+- Action interface unchanged: one action `type` per decision. Extra fields such as `base_lr` on a `set_regularization`
+  are honoured by the harness, as in v6, where `frozen_cutout_diag` used that. No multi-action support is added.
+
+**Unchanged.** Budget 1,350,000; batch 500; `build_model`; `predict_logits` (4-view TTA); the 45k/5k split (12345);
+seeds 0–9; the arm set and manifest order; `START_TRANSFERRED`; static tuning (`tuned.json` not re-run; static arms are
+not tuned over cutout); `DECISION_FRACS`; `MAX_PROBES`; the 40-step cap; compute charging; the Claude command/model; the
+agent-log schema; `is_default`. `frozen_agent`, `static_*`, `rule_based`, `random_controller` and `best_val_checkpoint`
+are bit-identical to v6. `scripted_table_lr`, `frozen_cutout_diag` and `claude_tuned_start` remain unscored
+diagnostics. `test.pt` is never loaded.
+
+**Hypothesis.** With full-horizon offline evidence, Claude enables regularisation (cutout > 0) at the 5% or 15% decision
+in ≥ 8/10 seeds (`claude_agent`).
+
+**Predictions** (validation, n = 10 paired seeds):
+- `claude − frozen_cutout_diag` ≈ −0.1 to 0 pp;
+- `claude − frozen` ≈ +0.3 to +0.45 pp;
+- non-default fraction ≥ 0.375.
+
+**Negative outcomes are reported as such.** One case is that Claude still declines (cutout early in < 8/10 seeds). The
+other is that it picks the pilot-optimal value and that value does not transfer to the eval seeds: claude below
+`frozen_cutout_diag` by more than 0.1 pp despite early adoption.
+
+**Execution (DSI Slurm, `--constraint=a100`; single jobs on `--qos=protected`, the array on `general`).**
+1. Archive v6 to `results/v6_previous/`.
+2. `reg_pilot` job.
+3. `smoke_v7` on seed 1000 → `results/smoke_v7/`: the table is in the prompt, the defaults are bit-identical to frozen,
+   and a Claude decision parses.
+4. Delete stale ckpt/runs/agent_logs/diagnostics.
+5. `seeds.sbatch` array 0–9.
+6. `post`: 100/100 reloads, required arms first, `compute_used` ≤ 1,350,000.
