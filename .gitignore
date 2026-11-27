@@ -221,3 +221,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Large arrays / datasets: keep out of git (GitHub rejects files over 100 MB)
+*.npz
+*.npy
+*.arrow
+*.parquet
