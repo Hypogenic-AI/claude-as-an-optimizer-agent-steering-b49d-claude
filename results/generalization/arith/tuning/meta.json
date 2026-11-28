@@ -1,0 +1,111 @@
+{
+ "budget": 21120,
+ "epoch_unit": 704,
+ "bs": 32,
+ "grids": {
+  "adamw": [
+   5e-06,
+   1e-05,
+   2e-05,
+   4e-05
+  ],
+  "lion": [
+   1e-06,
+   2e-06,
+   4e-06,
+   8e-06
+  ]
+ },
+ "grid_ext_max": 2,
+ "tuning_seed": 1000,
+ "prompt_diff": {
+  "prompt_subs": [
+   [
+    "inside a live CIFAR-10 training run.",
+    "inside a live supervised fine-tuning (SFT) run of a small BASE language model (Qwen2.5-0.5B) on 4-digit x 4-digit multiplication problems (synthetic; the reference solutions are a place-value scratchpad with pairwise additions)."
+   ],
+   [
+    "held-out test accuracy (you only see a 5k validation split carved from the training set)",
+    "held-out test accuracy = exact match of the final numeric answer on the held-out test set of 1,000 new problems (you only see a 500-problem validation split carved from the training set)"
+   ],
+   [
+    "and BN-statistics recomputation = 5000 examples)",
+    "and BN-statistics recomputation, which is 0 examples here because this model has no BatchNorm)"
+   ],
+   [
+    "(weight average + BN recompute, costs 5000)",
+    "(weight average; costs 0 here: no BatchNorm)"
+   ],
+   [
+    "steps of batch 500",
+    "steps of batch 32 sequences"
+   ],
+   [
+    "(90, 180 or 270 steps per branch)",
+    "(22, 44 or 66 steps per branch)"
+   ],
+   [
+    "adamw|sgd_momentum|lion|muon",
+    "adamw|lion"
+   ],
+   [
+    "The BatchNorm running statistics are averaged together with the weights.",
+    "This model has no BatchNorm (RMSNorm only), so the two 'bn' variants below give the same model and both cost 0."
+   ],
+   [
+    "cost 5000",
+    "cost 0"
+   ],
+   [
+    "charged 5000",
+    "charged 0"
+   ],
+   [
+    "recomputed on 5000 training examples",
+    "recomputed on 0 training examples"
+   ],
+   [
+    "Needs >= 5000 budget",
+    "Needs >= 0 budget"
+   ],
+   [
+    "needs 5000",
+    "needs 0"
+   ],
+   [
+    "  - \"cutout\": side length in pixels of one square patch per training image (centre uniform over the 32x32 image, clipped at\n    the border) that is set to the dataset-mean pixel, applied after the flip/translate augmentation. 0 = off (the current\n    recipe uses 0).",
+    "  - \"cutout\": image-only; not applicable to this text task. The field is accepted but has no effect (keep 0)."
+   ],
+   [
+    "(the current recipe uses 0.2)",
+    "(the current recipe uses 0)"
+   ],
+   [
+    "current model on a fixed 5000-image subset of the training split (no augmentation, same 4-view predictor as validation)",
+    "current model on a fixed 300-problem subset of the training split (same greedy decoding / exact match and teacher-forced loss as validation)"
+   ],
+   [
+    "All validation numbers you see are computed with the same predictor used for final scoring (4-view test-time augmentation:\nidentity, horizontal flip, and a 1-pixel-shifted copy of each).",
+    "All validation numbers you see are computed with the same procedure used for final scoring: val_acc = exact match of the final number after greedy decoding (up to 256 new tokens) of the prompt 'Question: ...\\nAnswer:'; val_loss = teacher-forced cross-entropy (no label smoothing) on the reference-solution tokens."
+   ],
+   [
+    "batches of 500 (cost steps*500)",
+    "batches of 32 sequences (cost steps*32)"
+   ],
+   [
+    "{\"type\":\"set_regularization\",\"cutout\":16,\"label_smoothing\":0.0,\"base_lr\":0.008,\"wd\":0.1}",
+    "{\"type\":\"set_regularization\",\"label_smoothing\":0.1,\"base_lr\":0.008,\"wd\":0.1}"
+   ]
+  ],
+  "report_subs": [
+   [
+    "Batch size 500; 1 epoch = 704 examples. Model: airbench-style ResNet-less CNN (~2M params, BatchNorm, flip+translate aug).",
+    "Batch size 32 sequences; 1 'epoch' in this run = 704 training examples = 1/30 of the budget (the training split has 20,000 problems, so one pass = 28.4 such 'epochs' and the whole budget is 1.06 passes). Model: Qwen2.5-0.5B BASE causal LM, full fine-tuning, loss on the solution tokens only; no BatchNorm."
+   ],
+   [
+    "## Generalisation gap (free; fixed 5000-image TRAIN subset, no augmentation, evaluated exactly like validation, plain cross-entropy)",
+    "## Generalisation gap (free; fixed 300-problem TRAIN subset, evaluated exactly like validation: greedy exact match + teacher-forced plain cross-entropy)"
+   ]
+  ]
+ }
+}

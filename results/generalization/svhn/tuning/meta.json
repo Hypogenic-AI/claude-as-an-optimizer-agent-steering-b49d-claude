@@ -1,0 +1,60 @@
+{
+ "task": "svhn",
+ "budget": 1360000,
+ "short_budget": 680000,
+ "epoch": 68000,
+ "tuning_seed": 1000,
+ "grids": {
+  "adamw": [
+   0.001,
+   0.002,
+   0.004,
+   0.008
+  ],
+  "sgd_momentum": [
+   0.05,
+   0.1,
+   0.2,
+   0.4
+  ],
+  "lion": [
+   0.0001,
+   0.0002,
+   0.0004,
+   0.0008
+  ],
+  "muon": [
+   0.05,
+   0.1,
+   0.2,
+   0.4
+  ]
+ },
+ "grid_ext_max": 2,
+ "prompt_diff": {
+  "prompt_subs": [
+   [
+    "inside a live CIFAR-10 training run",
+    "inside a live SVHN (cropped house-number digits) training run"
+   ],
+   [
+    "(90, 180 or 270 steps per branch)",
+    "(136, 272 or 408 steps per branch)"
+   ],
+   [
+    "applied after the flip/translate augmentation",
+    "applied after the translate augmentation"
+   ],
+   [
+    "identity, horizontal flip, and a 1-pixel-shifted copy of each)",
+    "identity and three 1-pixel-shifted copies; no flips for digits)"
+   ]
+  ],
+  "report_subs": [
+   [
+    "(~2M params, BatchNorm, flip+translate aug)",
+    "(~2M params, BatchNorm, translate-only aug, no flips for digits; 10-way output layer)"
+   ]
+  ]
+ }
+}

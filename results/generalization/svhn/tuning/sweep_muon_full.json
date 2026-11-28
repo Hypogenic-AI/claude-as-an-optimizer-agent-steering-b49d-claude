@@ -1,0 +1,35 @@
+{
+ "family": "muon",
+ "budget": 1360000,
+ "kind": "full",
+ "sweep": [
+  {
+   "lr": 0.05,
+   "val_acc": 0.9587999582290649,
+   "val_loss": 0.32395654916763306,
+   "secs": 76.5,
+   "extended": false
+  },
+  {
+   "lr": 0.1,
+   "val_acc": 0.9601999521255493,
+   "val_loss": 0.32556214928627014,
+   "secs": 64.9,
+   "extended": false
+  },
+  {
+   "lr": 0.2,
+   "val_acc": 0.9615999460220337,
+   "val_loss": 0.32488134503364563,
+   "secs": 64.8,
+   "extended": false
+  },
+  {
+   "lr": 0.4,
+   "val_acc": 0.9613999724388123,
+   "val_loss": 0.3236373960971832,
+   "secs": 64.6,
+   "extended": false
+  }
+ ]
+}

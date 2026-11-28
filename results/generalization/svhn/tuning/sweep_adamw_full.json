@@ -1,0 +1,42 @@
+{
+ "family": "adamw",
+ "budget": 1360000,
+ "kind": "full",
+ "sweep": [
+  {
+   "lr": 0.001,
+   "val_acc": 0.9619999527931213,
+   "val_loss": 0.3263571858406067,
+   "secs": 29.3,
+   "extended": false
+  },
+  {
+   "lr": 0.002,
+   "val_acc": 0.9607999920845032,
+   "val_loss": 0.324140340089798,
+   "secs": 21.5,
+   "extended": false
+  },
+  {
+   "lr": 0.004,
+   "val_acc": 0.9627999663352966,
+   "val_loss": 0.32308873534202576,
+   "secs": 22.5,
+   "extended": false
+  },
+  {
+   "lr": 0.008,
+   "val_acc": 0.9629999995231628,
+   "val_loss": 0.3203389048576355,
+   "secs": 21.4,
+   "extended": false
+  },
+  {
+   "lr": 0.016,
+   "val_acc": 0.9617999792098999,
+   "val_loss": 0.31949111819267273,
+   "secs": 21.5,
+   "extended": true
+  }
+ ]
+}

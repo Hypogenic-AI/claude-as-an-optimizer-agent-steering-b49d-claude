@@ -1,0 +1,10 @@
+.venv/bin/python src/gen/sft.py seed 0 claude_agent & C=$!; .venv/bin/python src/gen/sft.py seed 0 frozen_agent; wait $C
+.venv/bin/python src/gen/sft.py seed 0 static_adamw,static_lion,rule_based,random_controller,scripted_pilot_best
+.venv/bin/python src/gen/sft.py seed 1 claude_agent & C=$!; .venv/bin/python src/gen/sft.py seed 1 frozen_agent; wait $C
+.venv/bin/python src/gen/sft.py seed 1 static_adamw,static_lion,rule_based,random_controller,scripted_pilot_best
+.venv/bin/python src/gen/sft.py seed 2 claude_agent & C=$!; .venv/bin/python src/gen/sft.py seed 2 frozen_agent; wait $C
+.venv/bin/python src/gen/sft.py seed 2 static_adamw,static_lion,rule_based,random_controller,scripted_pilot_best
+.venv/bin/python src/gen/sft.py seed 3 claude_agent & C=$!; .venv/bin/python src/gen/sft.py seed 3 frozen_agent; wait $C
+.venv/bin/python src/gen/sft.py seed 3 static_adamw,static_lion,rule_based,random_controller,scripted_pilot_best
+.venv/bin/python src/gen/sft.py seed 4 claude_agent & C=$!; .venv/bin/python src/gen/sft.py seed 4 frozen_agent; wait $C
+.venv/bin/python src/gen/sft.py seed 4 static_adamw,static_lion,rule_based,random_controller,scripted_pilot_best

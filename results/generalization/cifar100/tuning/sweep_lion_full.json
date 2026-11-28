@@ -1,0 +1,35 @@
+{
+ "family": "lion",
+ "budget": 1350000,
+ "kind": "full",
+ "sweep": [
+  {
+   "lr": 0.0001,
+   "val_acc": 0.6631999611854553,
+   "val_loss": 1.4899920225143433,
+   "secs": 73.7,
+   "extended": false
+  },
+  {
+   "lr": 0.0002,
+   "val_acc": 0.6759999990463257,
+   "val_loss": 1.4491034746170044,
+   "secs": 66.6,
+   "extended": false
+  },
+  {
+   "lr": 0.0004,
+   "val_acc": 0.6735999584197998,
+   "val_loss": 1.4426453113555908,
+   "secs": 66.3,
+   "extended": false
+  },
+  {
+   "lr": 0.0008,
+   "val_acc": 0.6723999977111816,
+   "val_loss": 1.4620693922042847,
+   "secs": 66.4,
+   "extended": false
+  }
+ ]
+}

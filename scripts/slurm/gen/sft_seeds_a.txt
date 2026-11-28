@@ -1,0 +1,5 @@
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; .venv/bin/python src/gen/sft.py seed 0 claude_agent,frozen_agent
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; .venv/bin/python src/gen/sft.py seed 1 claude_agent,frozen_agent
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; .venv/bin/python src/gen/sft.py seed 2 claude_agent,frozen_agent
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; .venv/bin/python src/gen/sft.py seed 3 claude_agent,frozen_agent
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; .venv/bin/python src/gen/sft.py seed 4 claude_agent,frozen_agent

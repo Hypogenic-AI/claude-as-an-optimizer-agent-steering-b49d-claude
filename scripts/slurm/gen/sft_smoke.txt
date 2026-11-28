@@ -1,0 +1,1 @@
+.venv/bin/python src/gen/sft.py base && .venv/bin/python scripts/gen/sft_smoke.py

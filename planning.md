@@ -457,3 +457,36 @@ seed-1000 argmax row; identical batches in both branches; adopt == main-line app
 cap and `compute_used` ≤ budget; a scripted race decision parses through the Claude policy, plus a real Claude run);
 delete stale ckpt/runs/agent_logs/diagnostics; `seeds.sbatch` 0–9; `post` (100/100 reloads CUDA+CPU, required arms first,
 max `compute_used` ≤ 1,350,000); REPORT v9 row.
+
+## Generalization study pre-registered (comment handler, 2026-11-28; written before any generalization result)
+**Frozen agent.** The v9 agent at commit b275b7e, used unchanged: `src/run_arms.py` (prompt, probe help, decision memory,
+pilot-table rendering, compound actions, race tool, parsing) and `src/harness.py` (decision cadence 5/15/30/45/60/75/90 % +
+final, ≤ 3 probes per decision, ≤ 40-step look-aheads, race H ∈ {1,2,3} epochs with a 10 % discard cap, compute accounting).
+New code lives in `src/gen/` and only (a) swaps the task adapter inside the harness (data, model, augmentation, evaluation)
+and (b) replaces the factual task strings in the prompt; every substitution is asserted verbatim and saved per task
+(`results/generalization/<task>/tuning/meta.json: prompt_diff`). The CIFAR-10 files (`results/cifar10_runs.json`,
+`results/ckpt/`, `results/agent_logs/`, `src/cifar_model.py`) are not touched.
+
+**Protocol per task (= CIFAR-10 v9).** Tuning seed 1000, validation only: four statics swept at the full budget (same LR
+grids; edge extended up to 2x); transferred start = AdamW at the best LR of the same sweep at HALF the budget; pilot v2
+(same 11 configs, seeds 1000-1002, transferred start → one compound action at 5 % = base_lr <full-budget AdamW LR> +
+setting) shown to Claude. Arms per paired seed: claude_agent, frozen_agent, static_{adamw,sgd_momentum,lion,muon},
+rule_based, random_controller, + unscored diagnostic scripted_pilot_best. Test split used only by the final `score` job.
+- (a) CIFAR-100: same CNN with a 100-way head, 45k/5k split, 30 epochs = 1,350,000 examples, 10 seeds.
+- (b) SVHN (cropped digits): 68k/5k split (257 unused), 20 epochs = 1,360,000 examples, no flips (digits), 4-view
+  shift-only TTA, 10 seeds. Chosen over Tiny-ImageNet-64 because it fits the compute (same 32 px CNN, ~same budget).
+- (c) GSM8K SFT of Qwen2.5-0.5B BASE: 500-problem val split from train, 6,973 training problems, batch 32, budget 21,120
+  sequences (~3 passes, 660 steps); harness 'epoch' = 704 examples = 1/30 of the budget (so curve rows, warmup and race
+  horizons keep their CIFAR proportions); val_acc = greedy exact match on the 500 val problems; families AdamW + Lion; pilot
+  over label smoothing x wd (7 configs, same structure); 5 seeds; starting-model score = untouched base model, same prompt.
+
+**Predictions (test, paired).**
+- The agent repeats its CIFAR-10 behaviour: a compound pilot-argmax + LR action at the 5 % decision in ≥ 8/10 seeds, then
+  mostly 'continue' (+ an EMA); non-default fraction 0.25-0.4; races and look-aheads rare (< 10 % of decisions).
+- CIFAR-100: claude − frozen > 0 with CI excluding 0 (regularisation matters more with 100 classes); claude − best
+  static ≥ 0.
+- SVHN: smaller gain vs frozen (0 to +0.3 pp); vs best static a tie is likely.
+- GSM8K: claude − frozen within ±1.5 pp, CI including 0 (EM noise on 1,319 test problems ~1.3 pp per run); SFT clearly
+  above the untouched base model.
+- claude − scripted_pilot_best ≈ 0 on every vision task (the agent mostly executes the pilot argmax).
+**Negative outcomes, reported as such:** gains that vanish or reverse on a new task, or a pilot argmax that hurts on test.

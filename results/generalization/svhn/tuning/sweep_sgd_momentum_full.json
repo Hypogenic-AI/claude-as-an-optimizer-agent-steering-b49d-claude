@@ -1,0 +1,42 @@
+{
+ "family": "sgd_momentum",
+ "budget": 1360000,
+ "kind": "full",
+ "sweep": [
+  {
+   "lr": 0.05,
+   "val_acc": 0.9575999975204468,
+   "val_loss": 0.33197176456451416,
+   "secs": 64.4,
+   "extended": false
+  },
+  {
+   "lr": 0.1,
+   "val_acc": 0.9603999853134155,
+   "val_loss": 0.3309065103530884,
+   "secs": 60.9,
+   "extended": false
+  },
+  {
+   "lr": 0.2,
+   "val_acc": 0.9603999853134155,
+   "val_loss": 0.32293906807899475,
+   "secs": 60.9,
+   "extended": false
+  },
+  {
+   "lr": 0.4,
+   "val_acc": 0.9615999460220337,
+   "val_loss": 0.31927672028541565,
+   "secs": 61.3,
+   "extended": false
+  },
+  {
+   "lr": 0.8,
+   "val_acc": 0.960599958896637,
+   "val_loss": 0.31975987553596497,
+   "secs": 61.0,
+   "extended": true
+  }
+ ]
+}

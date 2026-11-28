@@ -1,0 +1,7 @@
+.venv/bin/python src/gen/sft.py pilot 0
+.venv/bin/python src/gen/sft.py pilot 1
+.venv/bin/python src/gen/sft.py pilot 2
+.venv/bin/python src/gen/sft.py pilot 3
+.venv/bin/python src/gen/sft.py pilot 4
+.venv/bin/python src/gen/sft.py pilot 5
+.venv/bin/python src/gen/sft.py pilot 6

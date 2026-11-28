@@ -1,0 +1,1183 @@
+{
+ "cifar10": {
+  "task": "cifar10",
+  "metric": "test acc",
+  "seeds": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "arms": {
+   "claude_agent": {
+    "test_mean": 0.94094,
+    "n": 10
+   },
+   "frozen_agent": {
+    "test_mean": 0.9361,
+    "n": 10
+   },
+   "static_adamw": {
+    "test_mean": 0.93698,
+    "n": 10
+   },
+   "static_sgd_momentum": {
+    "test_mean": 0.93383,
+    "n": 10
+   },
+   "static_lion": {
+    "test_mean": 0.91344,
+    "n": 10
+   },
+   "static_muon": {
+    "test_mean": 0.93449,
+    "n": 10
+   },
+   "rule_based": {
+    "test_mean": 0.93602,
+    "n": 10
+   },
+   "random_controller": {
+    "test_mean": 0.8165,
+    "n": 3
+   }
+  },
+  "best_static_oracle": "static_adamw",
+  "gain_vs_best_static": {
+   "mean_pp": 0.396,
+   "ci95_pp": [
+    0.246,
+    0.546
+   ],
+   "n": 10,
+   "wins": 10,
+   "ties": 0,
+   "losses": 0,
+   "p": 0.0002059396829818407,
+   "per_seed_pp": {
+    "0": 0.61,
+    "1": 0.63,
+    "2": 0.41,
+    "3": 0.63,
+    "4": 0.6,
+    "5": 0.17,
+    "6": 0.19,
+    "7": 0.33,
+    "8": 0.29,
+    "9": 0.1
+   }
+  },
+  "gain_vs_frozen": {
+   "mean_pp": 0.484,
+   "ci95_pp": [
+    0.36,
+    0.608
+   ],
+   "n": 10,
+   "wins": 10,
+   "ties": 0,
+   "losses": 0,
+   "p": 9.892357175202519e-06,
+   "per_seed_pp": {
+    "0": 0.41,
+    "1": 0.42,
+    "2": 0.51,
+    "3": 0.83,
+    "4": 0.55,
+    "5": 0.59,
+    "6": 0.47,
+    "7": 0.28,
+    "8": 0.57,
+    "9": 0.21
+   }
+  },
+  "frozen_vs_best_static": {
+   "mean_pp": -0.088,
+   "ci95_pp": [
+    -0.24,
+    0.064
+   ],
+   "n": 10,
+   "wins": 4,
+   "ties": 0,
+   "losses": 6,
+   "p": 0.2230773252783721,
+   "per_seed_pp": {
+    "0": 0.2,
+    "1": 0.21,
+    "2": -0.1,
+    "3": -0.2,
+    "4": 0.05,
+    "5": -0.42,
+    "6": -0.28,
+    "7": 0.05,
+    "8": -0.28,
+    "9": -0.11
+   }
+  },
+  "gain_vs_rule": {
+   "mean_pp": 0.492,
+   "ci95_pp": [
+    0.314,
+    0.67
+   ],
+   "n": 10,
+   "wins": 10,
+   "ties": 0,
+   "losses": 0,
+   "p": 0.0001476853558947078,
+   "per_seed_pp": {
+    "0": 0.56,
+    "1": 0.29,
+    "2": 0.4,
+    "3": 1.02,
+    "4": 0.51,
+    "5": 0.63,
+    "6": 0.36,
+    "7": 0.24,
+    "8": 0.7,
+    "9": 0.21
+   }
+  },
+  "agent": {
+   "n_runs": 10,
+   "n_decisions": 80,
+   "nondefault_fraction": 0.312,
+   "action_type_counts": {
+    "set_regularization": 10,
+    "continue": 55,
+    "set_averaging": 10,
+    "average": 5
+   },
+   "probe_type_counts": {},
+   "tool_usage_rate_per_decision": {},
+   "runs_with_any_probe": 0,
+   "race_adoptions": 0,
+   "race_available_decisions": 50,
+   "empty_or_failed_responses": 0,
+   "tokens_per_run": 254298.0,
+   "tokens_total": 2542980,
+   "claude_latency_s_per_run": 59.88,
+   "claude_calls_per_run": 8.0,
+   "run_wall_s_mean": null
+  }
+ },
+ "cifar100": {
+  "task": "cifar100",
+  "metric": "test acc",
+  "seeds": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "arms": {
+   "claude_agent": {
+    "test_mean": 0.73582,
+    "test_sd": 0.00409,
+    "n": 10,
+    "val_mean": 0.73824
+   },
+   "frozen_agent": {
+    "test_mean": 0.71857,
+    "test_sd": 0.00259,
+    "n": 10,
+    "val_mean": 0.721
+   },
+   "static_adamw": {
+    "test_mean": 0.72246,
+    "test_sd": 0.00364,
+    "n": 10,
+    "val_mean": 0.72444
+   },
+   "static_sgd_momentum": {
+    "test_mean": 0.73554,
+    "test_sd": 0.00431,
+    "n": 10,
+    "val_mean": 0.73776
+   },
+   "static_lion": {
+    "test_mean": 0.66767,
+    "test_sd": 0.00302,
+    "n": 10,
+    "val_mean": 0.67218
+   },
+   "static_muon": {
+    "test_mean": 0.72022,
+    "test_sd": 0.00146,
+    "n": 10,
+    "val_mean": 0.72222
+   },
+   "rule_based": {
+    "test_mean": 0.71856,
+    "test_sd": 0.00268,
+    "n": 10,
+    "val_mean": 0.72192
+   },
+   "random_controller": {
+    "test_mean": 0.61266,
+    "test_sd": 0.15851,
+    "n": 10,
+    "val_mean": 0.61408
+   },
+   "scripted_pilot_best": {
+    "test_mean": 0.73516,
+    "test_sd": 0.00321,
+    "n": 10,
+    "val_mean": 0.73728
+   }
+  },
+  "best_static_oracle": "static_sgd_momentum",
+  "best_static_by_val": "static_sgd_momentum",
+  "gain_vs_best_static": {
+   "mean_pp": 0.028,
+   "ci95_pp": [
+    -0.364,
+    0.42
+   ],
+   "n": 10,
+   "wins": 7,
+   "ties": 0,
+   "losses": 3,
+   "p": 0.8751751498058112,
+   "per_seed_pp": {
+    "0": 0.4,
+    "1": 0.18,
+    "2": -0.26,
+    "3": -1.33,
+    "4": 0.26,
+    "5": -0.35,
+    "6": 0.37,
+    "7": 0.28,
+    "8": 0.3,
+    "9": 0.43
+   }
+  },
+  "gain_vs_best_static_by_val": {
+   "mean_pp": 0.028,
+   "ci95_pp": [
+    -0.364,
+    0.42
+   ],
+   "n": 10,
+   "wins": 7,
+   "ties": 0,
+   "losses": 3,
+   "p": 0.8751751498058112,
+   "per_seed_pp": {
+    "0": 0.4,
+    "1": 0.18,
+    "2": -0.26,
+    "3": -1.33,
+    "4": 0.26,
+    "5": -0.35,
+    "6": 0.37,
+    "7": 0.28,
+    "8": 0.3,
+    "9": 0.43
+   }
+  },
+  "gain_vs_frozen": {
+   "mean_pp": 1.725,
+   "ci95_pp": [
+    1.449,
+    2.001
+   ],
+   "n": 10,
+   "wins": 10,
+   "ties": 0,
+   "losses": 0,
+   "p": 1.864881806409407e-07,
+   "per_seed_pp": {
+    "0": 1.71,
+    "1": 1.52,
+    "2": 1.37,
+    "3": 1.35,
+    "4": 2.48,
+    "5": 1.28,
+    "6": 2.09,
+    "7": 1.64,
+    "8": 1.74,
+    "9": 2.07
+   }
+  },
+  "frozen_vs_best_static": {
+   "mean_pp": -1.697,
+   "ci95_pp": [
+    -2.009,
+    -1.385
+   ],
+   "n": 10,
+   "wins": 0,
+   "ties": 0,
+   "losses": 10,
+   "p": 6.17960455300348e-07,
+   "per_seed_pp": {
+    "0": -1.31,
+    "1": -1.34,
+    "2": -1.63,
+    "3": -2.68,
+    "4": -2.22,
+    "5": -1.63,
+    "6": -1.72,
+    "7": -1.36,
+    "8": -1.44,
+    "9": -1.64
+   }
+  },
+  "gain_vs_scripted_pilot_best": {
+   "mean_pp": 0.066,
+   "ci95_pp": [
+    -0.019,
+    0.151
+   ],
+   "n": 10,
+   "wins": 4,
+   "ties": 5,
+   "losses": 1,
+   "p": 0.11333672070775483,
+   "per_seed_pp": {
+    "0": 0.0,
+    "1": -0.05,
+    "2": 0.0,
+    "3": 0.0,
+    "4": 0.18,
+    "5": 0.0,
+    "6": 0.0,
+    "7": 0.01,
+    "8": 0.24,
+    "9": 0.28
+   }
+  },
+  "gain_vs_rule": {
+   "mean_pp": 1.726,
+   "ci95_pp": [
+    1.467,
+    1.985
+   ],
+   "n": 10,
+   "wins": 10,
+   "ties": 0,
+   "losses": 0,
+   "p": 1.0685042491441439e-07,
+   "per_seed_pp": {
+    "0": 1.92,
+    "1": 1.6,
+    "2": 1.41,
+    "3": 1.28,
+    "4": 2.29,
+    "5": 1.18,
+    "6": 2.09,
+    "7": 1.66,
+    "8": 1.91,
+    "9": 1.92
+   }
+  },
+  "tuned": {
+   "adamw": {
+    "lr": 0.004,
+    "val_acc": 0.7211999893188477
+   },
+   "sgd_momentum": {
+    "lr": 0.4,
+    "val_acc": 0.7319999933242798
+   },
+   "lion": {
+    "lr": 0.0002,
+    "val_acc": 0.6759999990463257
+   },
+   "muon": {
+    "lr": 0.4,
+    "val_acc": 0.7247999906539917
+   }
+  },
+  "transferred_start": {
+   "family": "adamw",
+   "lr": 0.002,
+   "wd": 0.05,
+   "short_budget": 675000,
+   "budget": 1350000,
+   "short_sweep_val_acc": 0.710599958896637,
+   "pilot_base_lr": 0.004,
+   "note": "transferred start = AdamW at the best LR of the half-budget sweep (CIFAR-10: 15-epoch LR reused at 30); pilot LR repair = full-budget tuned AdamW LR (CIFAR-10: 8e-3)"
+  },
+  "pilot_argmax": {
+   "cutout": 16,
+   "label_smoothing": 0.0,
+   "wd": 0.2,
+   "from_frac": 0.05,
+   "val_acc_mean": 0.7338,
+   "val_acc_sd": 0.0014
+  },
+  "agent": {
+   "n_runs": 10,
+   "n_decisions": 80,
+   "nondefault_fraction": 0.312,
+   "action_type_counts": {
+    "set_regularization": 10,
+    "continue": 55,
+    "set_averaging": 9,
+    "average": 6
+   },
+   "probe_type_counts": {},
+   "tool_usage_rate_per_decision": {},
+   "runs_with_any_probe": 0,
+   "race_adoptions": 0,
+   "race_available_decisions": 50,
+   "empty_or_failed_responses": 0,
+   "tokens_per_run": 254994.0,
+   "tokens_total": 2549940,
+   "claude_latency_s_per_run": 69.72,
+   "claude_calls_per_run": 8.0,
+   "run_wall_s_mean": 203.7
+  }
+ },
+ "svhn": {
+  "task": "svhn",
+  "metric": "test acc",
+  "seeds": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "arms": {
+   "claude_agent": {
+    "test_mean": 0.97444,
+    "test_sd": 0.00059,
+    "n": 10,
+    "val_mean": 0.96574
+   },
+   "frozen_agent": {
+    "test_mean": 0.9706,
+    "test_sd": 0.00038,
+    "n": 10,
+    "val_mean": 0.96094
+   },
+   "static_adamw": {
+    "test_mean": 0.97133,
+    "test_sd": 0.00066,
+    "n": 10,
+    "val_mean": 0.96212
+   },
+   "static_sgd_momentum": {
+    "test_mean": 0.96951,
+    "test_sd": 0.00078,
+    "n": 10,
+    "val_mean": 0.95994
+   },
+   "static_lion": {
+    "test_mean": 0.96492,
+    "test_sd": 0.00095,
+    "n": 10,
+    "val_mean": 0.95706
+   },
+   "static_muon": {
+    "test_mean": 0.97105,
+    "test_sd": 0.00079,
+    "n": 10,
+    "val_mean": 0.96122
+   },
+   "rule_based": {
+    "test_mean": 0.97032,
+    "test_sd": 0.00044,
+    "n": 10,
+    "val_mean": 0.96204
+   },
+   "random_controller": {
+    "test_mean": 0.96066,
+    "test_sd": 0.01638,
+    "n": 10,
+    "val_mean": 0.9515
+   },
+   "scripted_pilot_best": {
+    "test_mean": 0.97437,
+    "test_sd": 0.00063,
+    "n": 10,
+    "val_mean": 0.96564
+   }
+  },
+  "best_static_oracle": "static_adamw",
+  "best_static_by_val": "static_adamw",
+  "gain_vs_best_static": {
+   "mean_pp": 0.311,
+   "ci95_pp": [
+    0.243,
+    0.379
+   ],
+   "n": 10,
+   "wins": 10,
+   "ties": 0,
+   "losses": 0,
+   "p": 2.754410878672689e-06,
+   "per_seed_pp": {
+    "0": 0.142,
+    "1": 0.223,
+    "2": 0.384,
+    "3": 0.369,
+    "4": 0.288,
+    "5": 0.315,
+    "6": 0.307,
+    "7": 0.496,
+    "8": 0.265,
+    "9": 0.323
+   }
+  },
+  "gain_vs_best_static_by_val": {
+   "mean_pp": 0.311,
+   "ci95_pp": [
+    0.243,
+    0.379
+   ],
+   "n": 10,
+   "wins": 10,
+   "ties": 0,
+   "losses": 0,
+   "p": 2.754410878672689e-06,
+   "per_seed_pp": {
+    "0": 0.142,
+    "1": 0.223,
+    "2": 0.384,
+    "3": 0.369,
+    "4": 0.288,
+    "5": 0.315,
+    "6": 0.307,
+    "7": 0.496,
+    "8": 0.265,
+    "9": 0.323
+   }
+  },
+  "gain_vs_frozen": {
+   "mean_pp": 0.384,
+   "ci95_pp": [
+    0.341,
+    0.428
+   ],
+   "n": 10,
+   "wins": 10,
+   "ties": 0,
+   "losses": 0,
+   "p": 9.078858749933708e-09,
+   "per_seed_pp": {
+    "0": 0.315,
+    "1": 0.296,
+    "2": 0.446,
+    "3": 0.338,
+    "4": 0.419,
+    "5": 0.396,
+    "6": 0.38,
+    "7": 0.496,
+    "8": 0.357,
+    "9": 0.4
+   }
+  },
+  "frozen_vs_best_static": {
+   "mean_pp": -0.073,
+   "ci95_pp": [
+    -0.114,
+    -0.032
+   ],
+   "n": 10,
+   "wins": 1,
+   "ties": 1,
+   "losses": 8,
+   "p": 0.0031068244880566765,
+   "per_seed_pp": {
+    "0": -0.173,
+    "1": -0.073,
+    "2": -0.061,
+    "3": 0.031,
+    "4": -0.131,
+    "5": -0.081,
+    "6": -0.073,
+    "7": 0.0,
+    "8": -0.092,
+    "9": -0.077
+   }
+  },
+  "gain_vs_scripted_pilot_best": {
+   "mean_pp": 0.007,
+   "ci95_pp": [
+    -0.005,
+    0.019
+   ],
+   "n": 10,
+   "wins": 5,
+   "ties": 3,
+   "losses": 2,
+   "p": 0.21969026293770252,
+   "per_seed_pp": {
+    "0": 0.0,
+    "1": 0.035,
+    "2": 0.0,
+    "3": 0.008,
+    "4": 0.023,
+    "5": 0.023,
+    "6": 0.012,
+    "7": 0.0,
+    "8": -0.019,
+    "9": -0.012
+   }
+  },
+  "gain_vs_rule": {
+   "mean_pp": 0.412,
+   "ci95_pp": [
+    0.364,
+    0.46
+   ],
+   "n": 10,
+   "wins": 10,
+   "ties": 0,
+   "losses": 0,
+   "p": 1.1232565516662285e-08,
+   "per_seed_pp": {
+    "0": 0.38,
+    "1": 0.323,
+    "2": 0.476,
+    "3": 0.346,
+    "4": 0.476,
+    "5": 0.442,
+    "6": 0.415,
+    "7": 0.526,
+    "8": 0.353,
+    "9": 0.38
+   }
+  },
+  "tuned": {
+   "adamw": {
+    "lr": 0.008,
+    "val_acc": 0.9629999995231628
+   },
+   "sgd_momentum": {
+    "lr": 0.4,
+    "val_acc": 0.9615999460220337
+   },
+   "lion": {
+    "lr": 0.0001,
+    "val_acc": 0.9569999575614929
+   },
+   "muon": {
+    "lr": 0.2,
+    "val_acc": 0.9615999460220337
+   }
+  },
+  "transferred_start": {
+   "family": "adamw",
+   "lr": 0.002,
+   "wd": 0.05,
+   "short_budget": 680000,
+   "budget": 1360000,
+   "short_sweep_val_acc": 0.9639999866485596,
+   "pilot_base_lr": 0.008,
+   "note": "transferred start = AdamW at the best LR of the half-budget sweep (CIFAR-10: 15-epoch LR reused at 30); pilot LR repair = full-budget tuned AdamW LR (CIFAR-10: 8e-3)"
+  },
+  "pilot_argmax": {
+   "cutout": 16,
+   "label_smoothing": 0.2,
+   "wd": 0.05,
+   "from_frac": 0.05,
+   "val_acc_mean": 0.96447,
+   "val_acc_sd": 0.00042
+  },
+  "agent": {
+   "n_runs": 10,
+   "n_decisions": 80,
+   "nondefault_fraction": 0.338,
+   "action_type_counts": {
+    "set_regularization": 10,
+    "set_averaging": 10,
+    "continue": 53,
+    "average": 7
+   },
+   "probe_type_counts": {},
+   "tool_usage_rate_per_decision": {},
+   "runs_with_any_probe": 0,
+   "race_adoptions": 0,
+   "race_available_decisions": 50,
+   "empty_or_failed_responses": 0,
+   "tokens_per_run": 249480.1,
+   "tokens_total": 2494801,
+   "claude_latency_s_per_run": 65.51,
+   "claude_calls_per_run": 8.0,
+   "run_wall_s_mean": 206.3
+  }
+ },
+ "gsm8k": {
+  "task": "gsm8k",
+  "metric": "test exact match",
+  "seeds": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ],
+  "arms": {
+   "claude_agent": {
+    "test_mean": 0.35406,
+    "test_sd": 0.01095,
+    "n": 5,
+    "val_mean": 0.4868
+   },
+   "frozen_agent": {
+    "test_mean": 0.33844,
+    "test_sd": 0.00785,
+    "n": 5,
+    "val_mean": 0.4328
+   },
+   "static_adamw": {
+    "test_mean": 0.34829,
+    "test_sd": 0.00469,
+    "n": 5,
+    "val_mean": 0.4364
+   },
+   "static_lion": {
+    "test_mean": 0.35436,
+    "test_sd": 0.00513,
+    "n": 5,
+    "val_mean": 0.4808
+   },
+   "rule_based": {
+    "test_mean": 0.35406,
+    "test_sd": 0.00758,
+    "n": 5,
+    "val_mean": 0.4624
+   },
+   "random_controller": {
+    "test_mean": 0.34026,
+    "test_sd": 0.01401,
+    "n": 5,
+    "val_mean": 0.4376
+   },
+   "scripted_pilot_best": {
+    "test_mean": 0.35057,
+    "test_sd": 0.01047,
+    "n": 5,
+    "val_mean": 0.434
+   }
+  },
+  "best_static_oracle": "static_lion",
+  "best_static_by_val": "static_lion",
+  "gain_vs_best_static": {
+   "mean_pp": -0.03,
+   "ci95_pp": [
+    -1.326,
+    1.265
+   ],
+   "n": 5,
+   "wins": 2,
+   "ties": 0,
+   "losses": 3,
+   "p": 0.9512865557935534,
+   "per_seed_pp": {
+    "0": -0.379,
+    "1": -1.44,
+    "2": -0.303,
+    "3": 0.758,
+    "4": 1.213
+   }
+  },
+  "gain_vs_best_static_by_val": {
+   "mean_pp": -0.03,
+   "ci95_pp": [
+    -1.326,
+    1.265
+   ],
+   "n": 5,
+   "wins": 2,
+   "ties": 0,
+   "losses": 3,
+   "p": 0.9512865557935534,
+   "per_seed_pp": {
+    "0": -0.379,
+    "1": -1.44,
+    "2": -0.303,
+    "3": 0.758,
+    "4": 1.213
+   }
+  },
+  "gain_vs_frozen": {
+   "mean_pp": 1.562,
+   "ci95_pp": [
+    0.001,
+    3.122
+   ],
+   "n": 5,
+   "wins": 4,
+   "ties": 0,
+   "losses": 1,
+   "p": 0.049884072620305024,
+   "per_seed_pp": {
+    "0": 1.289,
+    "1": -0.455,
+    "2": 1.82,
+    "3": 2.729,
+    "4": 2.426
+   }
+  },
+  "frozen_vs_best_static": {
+   "mean_pp": -1.592,
+   "ci95_pp": [
+    -2.195,
+    -0.989
+   ],
+   "n": 5,
+   "wins": 0,
+   "ties": 0,
+   "losses": 5,
+   "p": 0.0018403332758076408,
+   "per_seed_pp": {
+    "0": -1.668,
+    "1": -0.986,
+    "2": -2.123,
+    "3": -1.971,
+    "4": -1.213
+   }
+  },
+  "gain_vs_scripted_pilot_best": {
+   "mean_pp": 0.349,
+   "ci95_pp": [
+    -0.452,
+    1.149
+   ],
+   "n": 5,
+   "wins": 4,
+   "ties": 0,
+   "losses": 1,
+   "p": 0.29300045970568867,
+   "per_seed_pp": {
+    "0": 0.227,
+    "1": 0.076,
+    "2": 0.455,
+    "3": -0.379,
+    "4": 1.365
+   }
+  },
+  "gain_vs_rule": {
+   "mean_pp": -0.0,
+   "ci95_pp": [
+    -1.677,
+    1.677
+   ],
+   "n": 5,
+   "wins": 3,
+   "ties": 0,
+   "losses": 2,
+   "p": 0.9999999999999987,
+   "per_seed_pp": {
+    "0": -1.061,
+    "1": -1.744,
+    "2": 1.061,
+    "3": 0.379,
+    "4": 1.365
+   }
+  },
+  "tuned": {
+   "adamw": {
+    "lr": 2e-05,
+    "val_acc": 0.45
+   },
+   "lion": {
+    "lr": 2.5e-07,
+    "val_acc": 0.488
+   }
+  },
+  "transferred_start": {
+   "family": "adamw",
+   "lr": 1e-05,
+   "wd": 0.0,
+   "short_budget": 10560,
+   "budget": 21120,
+   "short_sweep_val_acc": 0.496,
+   "pilot_base_lr": 2e-05
+  },
+  "pilot_argmax": {
+   "cutout": 0,
+   "label_smoothing": 0.2,
+   "wd": 0.0,
+   "from_frac": 0.05,
+   "val_acc_mean": 0.44067,
+   "val_acc_sd": 0.02802
+  },
+  "agent": {
+   "n_runs": 5,
+   "n_decisions": 40,
+   "nondefault_fraction": 0.425,
+   "action_type_counts": {
+    "switch_optimizer": 5,
+    "continue": 23,
+    "set_averaging": 5,
+    "average": 7
+   },
+   "probe_type_counts": {
+    "average_eval": 18,
+    "averaging_eval": 2,
+    "lookahead": 2
+   },
+   "tool_usage_rate_per_decision": {
+    "average_eval": 0.2,
+    "averaging_eval": 0.05,
+    "lookahead": 0.025
+   },
+   "runs_with_any_probe": 5,
+   "race_adoptions": 0,
+   "race_available_decisions": 25,
+   "empty_or_failed_responses": 0,
+   "tokens_per_run": 312180.8,
+   "tokens_total": 1560904,
+   "claude_latency_s_per_run": 87.91,
+   "claude_calls_per_run": 9.8,
+   "run_wall_s_mean": 872.5
+  },
+  "starting_model": {
+   "val_em": 0.442,
+   "test_em": 0.3411675511751327
+  }
+ },
+ "arith": {
+  "task": "arith",
+  "metric": "test exact match",
+  "seeds": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ],
+  "arms": {
+   "claude_agent": {
+    "test_mean": 0.8884,
+    "test_sd": 0.00817,
+    "n": 5,
+    "val_mean": 0.9212
+   },
+   "frozen_agent": {
+    "test_mean": 0.8886,
+    "test_sd": 0.01297,
+    "n": 5,
+    "val_mean": 0.9164
+   },
+   "static_adamw": {
+    "test_mean": 0.889,
+    "test_sd": 0.01241,
+    "n": 5,
+    "val_mean": 0.9172
+   },
+   "static_lion": {
+    "test_mean": 0.8604,
+    "test_sd": 0.00754,
+    "n": 5,
+    "val_mean": 0.8888
+   },
+   "rule_based": {
+    "test_mean": 0.8886,
+    "test_sd": 0.01001,
+    "n": 5,
+    "val_mean": 0.9148
+   },
+   "random_controller": {
+    "test_mean": 0.4978,
+    "test_sd": 0.43416,
+    "n": 5,
+    "val_mean": 0.508
+   },
+   "scripted_pilot_best": {
+    "test_mean": 0.891,
+    "test_sd": 0.00851,
+    "n": 5,
+    "val_mean": 0.9212
+   }
+  },
+  "best_static_oracle": "static_adamw",
+  "best_static_by_val": "static_adamw",
+  "gain_vs_best_static": {
+   "mean_pp": -0.06,
+   "ci95_pp": [
+    -1.913,
+    1.793
+   ],
+   "n": 5,
+   "wins": 3,
+   "ties": 1,
+   "losses": 1,
+   "p": 0.9327008026059752,
+   "per_seed_pp": {
+    "0": 0.0,
+    "1": 0.3,
+    "2": -2.6,
+    "3": 1.2,
+    "4": 0.8
+   }
+  },
+  "gain_vs_best_static_by_val": {
+   "mean_pp": -0.06,
+   "ci95_pp": [
+    -1.913,
+    1.793
+   ],
+   "n": 5,
+   "wins": 3,
+   "ties": 1,
+   "losses": 1,
+   "p": 0.9327008026059752,
+   "per_seed_pp": {
+    "0": 0.0,
+    "1": 0.3,
+    "2": -2.6,
+    "3": 1.2,
+    "4": 0.8
+   }
+  },
+  "gain_vs_frozen": {
+   "mean_pp": -0.02,
+   "ci95_pp": [
+    -1.801,
+    1.761
+   ],
+   "n": 5,
+   "wins": 3,
+   "ties": 1,
+   "losses": 1,
+   "p": 0.9766185652012555,
+   "per_seed_pp": {
+    "0": 0.0,
+    "1": 0.9,
+    "2": -2.5,
+    "3": 0.6,
+    "4": 0.9
+   }
+  },
+  "frozen_vs_best_static": {
+   "mean_pp": -0.04,
+   "ci95_pp": [
+    -0.571,
+    0.491
+   ],
+   "n": 5,
+   "wins": 1,
+   "ties": 1,
+   "losses": 3,
+   "p": 0.8445994538187838,
+   "per_seed_pp": {
+    "0": 0.0,
+    "1": -0.6,
+    "2": -0.1,
+    "3": 0.6,
+    "4": -0.1
+   }
+  },
+  "gain_vs_scripted_pilot_best": {
+   "mean_pp": -0.26,
+   "ci95_pp": [
+    -1.973,
+    1.453
+   ],
+   "n": 5,
+   "wins": 3,
+   "ties": 0,
+   "losses": 2,
+   "p": 0.6950931125984087,
+   "per_seed_pp": {
+    "0": -0.9,
+    "1": 0.2,
+    "2": -2.2,
+    "3": 1.5,
+    "4": 0.1
+   }
+  },
+  "gain_vs_rule": {
+   "mean_pp": -0.02,
+   "ci95_pp": [
+    -1.183,
+    1.143
+   ],
+   "n": 5,
+   "wins": 3,
+   "ties": 0,
+   "losses": 2,
+   "p": 0.9642010570090829,
+   "per_seed_pp": {
+    "0": 0.3,
+    "1": -1.3,
+    "2": -0.6,
+    "3": 1.1,
+    "4": 0.4
+   }
+  },
+  "tuned": {
+   "adamw": {
+    "lr": 8e-05,
+    "val_acc": 0.92
+   },
+   "lion": {
+    "lr": 8e-06,
+    "val_acc": 0.886
+   }
+  },
+  "transferred_start": {
+   "family": "adamw",
+   "lr": 8e-05,
+   "wd": 0.0,
+   "short_budget": 10560,
+   "budget": 21120,
+   "short_sweep_val_acc": 0.862,
+   "pilot_base_lr": 8e-05
+  },
+  "pilot_argmax": {
+   "cutout": 0,
+   "label_smoothing": 0.1,
+   "wd": 0.0,
+   "from_frac": 0.15,
+   "val_acc_mean": 0.91933,
+   "val_acc_sd": 0.01222
+  },
+  "agent": {
+   "n_runs": 5,
+   "n_decisions": 40,
+   "nondefault_fraction": 0.25,
+   "action_type_counts": {
+    "continue": 30,
+    "set_averaging": 5,
+    "average": 4,
+    "adopt_race": 1
+   },
+   "probe_type_counts": {
+    "race": 1
+   },
+   "tool_usage_rate_per_decision": {
+    "race": 0.025
+   },
+   "runs_with_any_probe": 1,
+   "race_adoptions": 1,
+   "race_available_decisions": 25,
+   "empty_or_failed_responses": 0,
+   "tokens_per_run": 260516.0,
+   "tokens_total": 1302580,
+   "claude_latency_s_per_run": 71.24,
+   "claude_calls_per_run": 8.2,
+   "run_wall_s_mean": 721.8
+  },
+  "starting_model": {
+   "val_em": 0.002,
+   "test_em": 0.004
+  }
+ }
+}

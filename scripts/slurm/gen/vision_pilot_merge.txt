@@ -1,0 +1,1 @@
+.venv/bin/python src/gen/vision.py pilot_merge cifar100 && .venv/bin/python src/gen/vision.py pilot_merge svhn

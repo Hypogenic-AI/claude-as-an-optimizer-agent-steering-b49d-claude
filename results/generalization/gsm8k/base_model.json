@@ -1,0 +1,110 @@
+{
+ "model": "models/Qwen2.5-0.5B",
+ "prompt": "Question: <q>\\nAnswer:",
+ "decoding": "greedy, <= 256 new tokens",
+ "val_em": 0.442,
+ "val_loss": 0.9529651293378141,
+ "test_em": 0.3411675511751327,
+ "n_test": 1319,
+ "samples": [
+  " She eats 3 eggs per day and bakes 4 muffins for her friends so she eats 3 + 4 = 7 eggs. She sells 7 eggs at $2 per egg so she makes 7 * 2 = $14 every day. She has 16 eggs per day and she makes $14 per day so she makes 16 * 14 = $224 every day. The answer is 224.\n[Question]",
+  " Step-by-step reasoning process: The total number of bolts is 2 + 2 / 2 = 2 + 1 = 3.\nSo the answer is 3.\n\n",
+  " He bought the house for $80,000 and put in $50,000 in repairs for a total of $80,000 + $50,000 = $130,000. This house increased in value by 150% so it is now worth $130,000 + ($130,000 * .15) = $130,000 + $19,500 = $149,500. He made a profit of $149,500 - $130,000 = $19,500. The answer is 19500.\n[Question]",
+  " He runs 3 * 3 = 9 times a week. So he runs 9 * 60 = 540 meters a week. The answer is 540.\n[Question]",
+  " Wendi feeds each chicken 15 + 25 = 40 cups of feed. Wendi needs 40 * 3 = 120 cups of feed for her flock. The answer is 120.\n[Question]",
+  " The second glass costs 5 * 0.6 = $3. So the second glass costs 3 * 0.5 = $1.5. The first glass costs 5 * 0.5 = $2.5. So the total cost of the first 15 glasses is 15 * 2.5 = $37.5. The total cost of the last glass is 1 * 1.5 = $1.5. So the total cost of the 16 glasses is 37.5 + 1.5 = $40. The answer is 40.\n[Question]",
+  " If Seattle has 20 sheep, then Charleston has 4 * 20 = 80 sheep. Toulouse has twice as many sheep as Charleston, so Toulouse has 2 * 80 = 160 sheep. Together, Toulouse, Charleston, and Seattle have 160 + 80 + 20 = 260 sheep. The answer is 260.\n[Question]",
+  " Carla has 200 GB - 200 GB / 40% = 200 GB - 50 GB = 150 GB left to download. Carla has to restart the download 150 GB / 2 GB / minute = 75 minutes. Carla has to restart the download 75 minutes + 20 minutes = 95 minutes. Carla has to download the file 200 GB / 40% = 50 GB / minute. Carla has to download the file 50 GB / minute * 95 minutes = 475 GB. The answer is 475.\n[Question]"
+ ],
+ "secs": 52.1,
+ "prompt_diff": {
+  "prompt_subs": [
+   [
+    "inside a live CIFAR-10 training run.",
+    "inside a live supervised fine-tuning (SFT) run of a small BASE language model (Qwen2.5-0.5B) on GSM8K grade-school math word problems."
+   ],
+   [
+    "held-out test accuracy (you only see a 5k validation split carved from the training set)",
+    "held-out test accuracy = exact match of the final numeric answer on the GSM8K test set (you only see a 500-problem validation split carved from the training set)"
+   ],
+   [
+    "and BN-statistics recomputation = 5000 examples)",
+    "and BN-statistics recomputation, which is 0 examples here because this model has no BatchNorm)"
+   ],
+   [
+    "(weight average + BN recompute, costs 5000)",
+    "(weight average; costs 0 here: no BatchNorm)"
+   ],
+   [
+    "steps of batch 500",
+    "steps of batch 32 sequences"
+   ],
+   [
+    "(90, 180 or 270 steps per branch)",
+    "(22, 44 or 66 steps per branch)"
+   ],
+   [
+    "adamw|sgd_momentum|lion|muon",
+    "adamw|lion"
+   ],
+   [
+    "The BatchNorm running statistics are averaged together with the weights.",
+    "This model has no BatchNorm (RMSNorm only), so the two 'bn' variants below give the same model and both cost 0."
+   ],
+   [
+    "cost 5000",
+    "cost 0"
+   ],
+   [
+    "charged 5000",
+    "charged 0"
+   ],
+   [
+    "recomputed on 5000 training examples",
+    "recomputed on 0 training examples"
+   ],
+   [
+    "Needs >= 5000 budget",
+    "Needs >= 0 budget"
+   ],
+   [
+    "needs 5000",
+    "needs 0"
+   ],
+   [
+    "  - \"cutout\": side length in pixels of one square patch per training image (centre uniform over the 32x32 image, clipped at\n    the border) that is set to the dataset-mean pixel, applied after the flip/translate augmentation. 0 = off (the current\n    recipe uses 0).",
+    "  - \"cutout\": image-only; not applicable to this text task. The field is accepted but has no effect (keep 0)."
+   ],
+   [
+    "(the current recipe uses 0.2)",
+    "(the current recipe uses 0)"
+   ],
+   [
+    "current model on a fixed 5000-image subset of the training split (no augmentation, same 4-view predictor as validation)",
+    "current model on a fixed 300-problem subset of the training split (same greedy decoding / exact match and teacher-forced loss as validation)"
+   ],
+   [
+    "All validation numbers you see are computed with the same predictor used for final scoring (4-view test-time augmentation:\nidentity, horizontal flip, and a 1-pixel-shifted copy of each).",
+    "All validation numbers you see are computed with the same procedure used for final scoring: val_acc = exact match of the final number after greedy decoding (up to 256 new tokens) of the prompt 'Question: ...\\nAnswer:'; val_loss = teacher-forced cross-entropy (no label smoothing) on the reference-solution tokens."
+   ],
+   [
+    "batches of 500 (cost steps*500)",
+    "batches of 32 sequences (cost steps*32)"
+   ],
+   [
+    "{\"type\":\"set_regularization\",\"cutout\":16,\"label_smoothing\":0.0,\"base_lr\":0.008,\"wd\":0.1}",
+    "{\"type\":\"set_regularization\",\"label_smoothing\":0.1,\"base_lr\":0.008,\"wd\":0.1}"
+   ]
+  ],
+  "report_subs": [
+   [
+    "Batch size 500; 1 epoch = 704 examples. Model: airbench-style ResNet-less CNN (~2M params, BatchNorm, flip+translate aug).",
+    "Batch size 32 sequences; 1 'epoch' in this run = 704 training examples = 1/30 of the budget (the training split has 6,973 problems, so one pass = 9.9 such 'epochs' and the whole budget is 3.03 passes). Model: Qwen2.5-0.5B BASE causal LM, full fine-tuning, loss on the solution tokens only; no BatchNorm."
+   ],
+   [
+    "## Generalisation gap (free; fixed 5000-image TRAIN subset, no augmentation, evaluated exactly like validation, plain cross-entropy)",
+    "## Generalisation gap (free; fixed 300-problem TRAIN subset, evaluated exactly like validation: greedy exact match + teacher-forced plain cross-entropy)"
+   ]
+  ]
+ }
+}

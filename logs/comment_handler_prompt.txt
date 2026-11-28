@@ -5,113 +5,29 @@ You are working on an existing research project. The user has provided feedback 
                               USER FEEDBACK / DIRECTIONS
 ═══════════════════════════════════════════════════════════════════════════════════════════════
 
-# AutoResearch Proposal
+Generalization study (run after AutoResearch, before the paper). Do not change the CIFAR-10 AutoResearch results.
 
-## Target
-Experiment-stage modification only.
+1. Freeze the final agent design. Use the agent exactly as it is at the current workspace checkpoint (AutoResearch iteration 7, commit b275b7e): the same prompt, protocol, information (pilot tables, decision memory, gap readout), tools, actions, decision cadence and compute accounting. Do not tune the agent for the new tasks. Document the frozen design in REPORT.md.
 
-## Previous attempts from this node
-None. `attempt_history` for parent node bf5e4cf is empty, so this is the first attempt from it.
+2. New vision tasks, with the same protocol as CIFAR-10. Paired seeds (at least 5), the same arm set (claude_agent, frozen_agent, tuned static AdamW / SGD-momentum / Lion / Muon, rule_based, random_controller), and the same "recipe transferred from a shorter budget" start for the agent, frozen, rule and random arms. Static arms are tuned at the full budget. Tasks:
+   a. CIFAR-100 (same CNN family, adapted output layer).
+   b. One more image dataset that differs from CIFAR, such as SVHN or a 64px Tiny-ImageNet subset. Choose one that fits the compute.
 
-Context from the node itself (v8, the accepted iteration 6):
-- **Score.** All four public properties are satisfied:
-  - `agent_test_accuracy` 0.94082 (gap +0.0008, a thin margin);
-  - `gain_vs_best_static_ci_low_pp` +0.228;
-  - `gain_vs_frozen_agent_pp` +0.472;
-  - `agent_nondefault_action_fraction` 0.3125.
-- **What Claude did.** In 10/10 seeds it applied the 3-seed pilot argmax (`set_regularization` cutout 16, ls 0.2, base_lr 8e-3) as one compound action at the 5% decision. After that it only enabled an EMA. It ran 0 probes.
-- **Where the gain comes from.** On validation, Claude's main line is identical to the unscored `scripted_pilot_best` rule in every seed. Claude's own residual is +0.03 pp, all from the EMA final.
-- **Open question.** The whiteboard (T19, T21) and REPORT §8 agree: Claude now just executes the table, and further agent value needs a new evidence-gathering capability, not more offline tables. Short look-aheads (≤40 steps) cannot measure slow levers such as wd, ls or cutout schedules (T5, T8), and Claude explicitly refuses to use them for that.
+3. A post-training task where training clearly improves over the starting model (unlike SFT of an already instruction-tuned model). For example, supervised fine-tuning of a small BASE language model (e.g. Qwen2.5-0.5B base) on GSM8K, scored by test exact match, with at least 3 paired seeds and the same arm set adapted to SFT (tuned static AdamW and one alternative, frozen agent, rule-based, random, Claude agent). Optionally add a small preference-tuning (DPO) task if compute allows.
 
-## Proposed modification
-**v9 changes one T4 axis, TOOLS: a charged, multi-epoch, paired "branch race" with keep-best adoption.** Everything else in the v8 agent stays as it is: pilot-v2 table, compound actions, decision memory, gap readout, cadence and start.
+4. For every task, report:
+   - mean test score per arm;
+   - paired gain of claude_agent over the best tuned static arm and over frozen_agent, with 95% CIs and per-seed values;
+   - the agent's non-default action fraction and action-type counts;
+   - per-tool usage rates;
+   - Claude token and wall-clock cost.
+   Add one cross-task summary table and an honest discussion of where the agent helps, ties or hurts.
 
-1. **Harness (`src/harness.py`, new `Trainer.race(...)` plus adoption).**
-   - **Request.** At any mid-run decision with index ≥ 1 (15%–75%), the agent may request a race in its probe list:
-     `{"probe":"race","epochs":H,"candidates":[A,B]}`.
-     - H ∈ {1, 2, 3} epochs (90–270 steps).
-     - Each candidate is either `"continue"` or an action object of type `set_regularization`, `set_wd` or `set_lr`, compound fields allowed.
-     - At most 2 candidates.
-   - **Isolation.** The harness deep-copies the full trainer state once per candidate: model, optimizer state, schedule, regularisation setting, averaging shadow, and the data-stream and cutout generator states. Both branches therefore see **byte-identical batches**, so the comparison is paired.
-   - **Execution.** Each branch applies its candidate and trains H epochs on the planned schedule. The harness then reports for each branch: val acc and loss (4-view, same predictor as now), train-subset gap, and the val trace per half-epoch.
-   - **Adoption.** In the second Claude round the agent may answer `{"type":"adopt_race","index":i}`, optionally with a further compound action. The main line then becomes branch i's state, and those H epochs count as main-line progress, so they are not wasted. Any other answer discards both branches.
-   - **Charging.** Every branch step is charged to `compute_used`. The adopted branch is counted once, as main-line training. Discarded branches count as `probe_compute`.
-   - **Budget cap and schedule.**
-     - Discarded race compute per run is capped at 135,000 examples (10% of budget; this is T2's "exploration budget").
-     - At most 2 races per run.
-     - After any discarded compute, the harness automatically sets the schedule end to `budget − discarded_so_far`, using the same mechanism as `end_frac`. The LR still decays to 0 exactly when the budget runs out, and `compute_used` ≤ 1,350,000 holds by construction (assert it).
-   - **Bit-identity.** With no race requested, the harness must be bit-identical to v8.
-2. **Prompt (`src/run_arms.py`, SYSTEM / PROBE_HELP).**
-   - Document the race neutrally: semantics, paired batches, cost formula, remaining race budget (shown in every report), and that the adopted branch's compute is not lost.
-   - Add one factual sentence: "a race measures an H-epoch effect, longer than a look-ahead but shorter than the full run".
-   - Keep "`continue` is right when the evidence does not favour a change". Do not recommend any specific race.
-   - Keep the pilot-v2 table and all v8 text.
-   - Raise `MAX_PROBES` only if needed so that a race fits; a race counts as 1 probe.
-3. **Other arms.**
-   - `frozen_agent`, `static_*`, `rule_based` and `best_val_checkpoint` are unchanged and must be bit-identical to v8.
-   - `random_controller` may sample a race (H=1, `"continue"` vs one random action, adopting a random index), so its action space stays matched.
-   - `claude_agent_no_ckpt` gets races too: a race is not checkpoint access, since it forks from the current state.
-4. **Unscored diagnostics** (in `results/diagnostics/`, **not** in the manifest, so the scorer's time budget is unaffected):
-   - Keep `scripted_pilot_best`; it is the main comparison for "did the tool add value beyond the table".
-   - Add `scripted_pilot_best_short`: the same rule, but with the schedule end shortened by the mean discarded race compute Claude actually used (or by a fixed 90,000). It isolates the cost of exploration.
-   - Drop `claude_tuned_start` if seed-job wall-clock becomes a concern.
-5. **Logging and analysis (`src/collect.py`).** Record per run:
-   - races requested, candidates, H, both branch results, the adopted index, and discarded compute;
-   - in `analysis.json`: race usage counts, `claude − scripted_pilot_best`, and `scripted_pilot_best_short − scripted_pilot_best`.
-
-   The agent-log schema is unchanged: the race goes in the multi-round `=====ROUND=====` record, and its compute goes in `probe_compute`. `is_default` stays true only for exact `{"type":"continue"}`. An `adopt_race` of the `"continue"` branch is logged as non-default, because it is not what frozen does.
-6. **Pre-registration.** Add a "v9 pre-registered" section to `planning.md` before any v9 result.
-   - **Hypothesis.** Given a paired multi-epoch race, Claude tests at least one question the pilot leaves open (for example wd 0.1 vs 0.05 under cutout 16 / ls 0.2, a lower ls late, or cutout off for the tail) in ≥ 6/10 seeds, and adopts the winner.
-   - **Predictions** (val):
-     - `claude − scripted_pilot_best` between +0.05 and +0.15 pp;
-     - non-default fraction ≥ 0.4;
-     - `claude − frozen` ≥ v8's +0.63.
-   - **Negative outcomes** to report as such:
-     - Claude never races;
-     - races are run, but the discarded compute costs more than the information gains (`claude < scripted_pilot_best`).
-7. **Execution.** Use DSI Slurm only. Read `.claude/skills/dsi-slurm-native/SKILL.md` and follow it. Use `--constraint=a100`; run single jobs on `--qos=protected` (T15) and arrays on `general`. Write logs and `job.json` to `dsi-slurm-artifacts/<JOB_ID>/`. Nothing runs on the login node except orchestration.
-   1. Archive v8 to `results/v8_previous/`.
-   2. Smoke job `smoke_v9` on seed 1000 → `results/smoke_v9/`. It checks:
-      - no-race is bit-identical to v8 frozen and v8 `scripted_pilot_best`;
-      - both race branches see identical batches;
-      - adopting a branch gives exactly the same weights as applying that action on the main line for H epochs;
-      - charging and schedule-end shortening are correct, and `compute_used` ≤ budget;
-      - a Claude race decision parses.
-   3. Delete stale `results/ckpt/*.pt`, runs, agent_logs and diagnostics.
-   4. Run `seeds.sbatch` array 0–9.
-   5. Run `post`: 100/100 checkpoints reload on CUDA and CPU, required arms come first in the manifest, and max `compute_used` ≤ 1,350,000.
-   6. Update REPORT.md with the v9 row in the T4 variant table.
-
-## Keep fixed
-- Do not rerun resource finding.
-- Do not modify scoring/interface.md.
-- Do not read or modify hidden scoring files.
-- Keep the research question fixed.
-- Keep the following unchanged:
-  - budget 1,350,000; batch 500; `build_model` / `predict_logits` (4-view TTA); the 45k/5k split (12345); seeds 0–9;
-  - `START_TRANSFERRED`; `tuned.json`; `reg_pilot_v2.json` (not re-run); `DECISION_FRACS`; the 40-step look-ahead cap for ordinary look-aheads;
-  - the Claude command/model, the arm set and the manifest order (required arms first);
-  - `test.pt` is never loaded.
-- No shared-recipe or inference upgrades (T10).
-
-## Expected artifacts to update
-- `src/harness.py`: race and adoption, budget-aware schedule end, discarded-compute accounting.
-- `src/run_arms.py`: prompt and probe help, race parsing and rendering, `random_controller` race sampling, new diagnostic `scripted_pilot_best_short`, `MAX_PROBES` if needed.
-- `src/collect.py`: race statistics, new contrasts.
-- `scripts/slurm/smoke_v9.sbatch`, `scripts/smoke/smoke_v9.py` (seeds/post scripts reused).
-- Regenerated `results/cifar10_runs.json`, `results/ckpt/`, `results/agent_logs/`, `results/runs/`, `results/diagnostics/`, `results/analysis.json`, `results/smoke_v9/`, and the `results/v8_previous/` archive.
-- `planning.md` (v9 pre-registration) and `REPORT.md` (v9 results, variant table, limitations).
-
-## Success expectation
-- **`agent_nondefault_action_fraction`** should rise from 0.3125 to about 0.4 or more: a race decision plus an `adopt_race` adds non-default decisions on top of the 5% compound action and the EMA.
-- **`agent_test_accuracy`** (now 0.94082) and **`gain_vs_frozen_agent_pp`** (now +0.472) should hold or improve slightly.
-  - Upside: winner adoption on questions the pilot leaves open, expected around +0.05–0.1 pp on validation.
-  - Cost: at most 90–135k examples of shortened main-line schedule.
-- **The main risk is the thin `agent_test_accuracy` margin (+0.0008).**
-  - Mitigations: the discarded-compute cap, the adoptable `"continue"` branch (choosing it loses only the other branch's compute), and an unchanged 5% pilot-argmax path.
-  - If the smoke run or the seeds show that races cost more than they gain on validation, report it as the pre-registered negative outcome.
-- **`gain_vs_best_static_ci_low_pp`** (now +0.228) should stay clearly above 0. The static arms are unchanged and bit-identical.
-- **Measuring the tool itself.** The research value is the paired `claude − scripted_pilot_best` contrast on validation. For the first time it isolates in-run, agent-generated evidence from the offline table.
+5. Constraints:
+   - Use Slurm job arrays, one GPU per run (multi-GPU only if a run needs it).
+   - Decisions use validation data only; test data is used only for final scoring.
+   - Keep datasets, arrays and checkpoints out of git (*.npz, *.npy, *.pt, *.bin are git-ignored).
+   - The project has a tight file-count quota: store datasets as a few large files and delete caches you no longer need.
 
 
 
@@ -244,11 +160,6 @@ _by comment_handler@09db76c_
 
 v4 (30 ep budget=1.35M, 6-view TTA id/flip x {0,(-1,-1),(+1,+1)} reflect, re-tuned): every arm +~0.9pp val; AdamW 8e-3 (93.29 val) now beats Muon 0.4 (93.04), so best static == frozen start and gain_vs_best_static collapses onto gain_vs_frozen. TTA alone +0.38pp on one model. v4 job per seed ~10 min on A100 (use --constraint=a100).
 
-### T8 - insight [src/run_arms.py]
-_by comment_handler@09db76c_
-
-v4 decision memory (own past actions + <=300-char reasons + probes + dval) did NOT unlock LR/cooldown/branch interventions on the tuned start: Claude still abstains because <=40-step look-aheads are short-horizon biased. Only follow-through seen: reserving end_frac for a final averaging_eval. Next lever worth trying is TOOLS: longer/forked branches from checkpoints (charged), so LR/cooldown hypotheses can be validated.
-
 ### T9 - pitfall [src/run_arms.py]
 _by comment_handler@09db76c_
 
@@ -303,6 +214,71 @@ v8 pilot v2 (seeds 1000-1002, val, base_lr 8e-3 + setting in ONE action at 5%): 
 _by comment_handler@a49404a_
 
 v8 result (val, 10 seeds): 3-seed pilot v2 + documented compound actions -> Claude applied the pilot argmax {set_regularization cutout16 ls0.2 base_lr 0.008} at 5% in 10/10 seeds. claude 93.87 (+0.12 paired vs v7), +0.63 vs frozen, +0.70 [0.53,0.87] vs static_adamw. Main line == scripted_pilot_best in every seed; Claude residual +0.03 (EMA final). Nondefault frac fell to 0.31 (merged decision, no end_frac). Further gains need new capability, not better tables: Claude now just executes the table argmax.
+
+### T22 - code_pattern [src/harness.py]
+_by comment_handler@bf5e4cf_
+
+v9 race tool: Trainer.fork() = copy.deepcopy(self, memo={data, ckpts, generators cloned via get_state/set_state}) gives byte-identical branches; adopt via self.__dict__.update(branch.__dict__). Discarded compute: _charge_discard(D) adds D to compute and compresses the remaining schedule with sched['u0'] (u = u0+(1-u0)*u_raw, t0=now); absent u0 => bit-identical to v8. Smoke verified adopt == main-line apply+H epochs (weights/opt/EMA exact).
+
+### T23 - insight [src/run_arms.py]
+_by comment_handler@bf5e4cf_
+
+v9 smoke (seed 1000): exploration cost is not small. scripted_pilot_best_short (90k examples discarded at 15%) = .9366 vs scripted_pilot_best .9390 (-0.24pp, single seed). With the pilot argmax already applied, the real Claude declined to race ('a race would only spend compute') and only enabled an EMA.
+
+### T24 - insight [src/harness.py, src/run_arms.py]
+_by comment_handler@bf5e4cf_
+
+v9 result (10 seeds, val): with the race tool available, Claude raced in 0/30 runs. It explicitly weighed the race in 50/50 available decisions and declined: the pilot already settled the open questions within noise, so 45-135k discarded examples weren't worth it. Scores identical to v8 (claude 93.86, +0.63 vs frozen, +0.03 vs scripted_pilot_best). Cost control scripted_pilot_best_short (90k discarded) = -0.05pp [-0.23, 0.12]. A tool only adds value where the agent's evidence is missing/ambiguous: next, withhold/coarsen the pilot (INFORMATION) or make races cheaper, and add a scripted race-and-adopt control.
+
+### T25 - informative [src/harness.py, src/run_arms.py]
+_by user (observation after v9 branch race)_
+
+USER NOTE: the v9 branch race was offered but used 0/80 times. Claude declined it 53 times as too short (1-3 epochs) and too costly to measure effects that build up over many epochs. Its action counts were identical to v8, so v9's tiny score gain was noise. A tool that is never used is not an exploration of the design space. For the remaining iterations, prefer changes that alter what Claude actually does: the decision cadence at 10% and 5% of budget (T6, still not implemented; decision points are now at about 5% and then every 15%), or races Claude finds informative (e.g. longer, cheaper or parallel). Report the usage rate of every tool.
+
+### T26 - insight [results/tuning/reg_pilot_v3_tail.json, src/run_arms.py]
+_by comment_handler@c2c22b0_
+
+v10 tail pilot (seeds 1000-1002, val, after pilot-v2 argmax c16 ls.2 at 5%): switching cutout OFF late HURTS: c16->0 @75% -0.29pp, @90% -0.21pp, c16->8 @75% -0.21pp (all 3/3 seeds negative). ls .2->0: @75% +0.01, @90% +0.06+-0.09 (best row, noise level), c0+ls0 @90% -0.02. 'Anneal augmentation in the cooldown' is not a lever here under linear decay to 0. 7x3 array ~6 min, ~84 s/run.
+
+### T27 - insight [REPORT.md, src/run_arms.py]
+_by comment_handler@c2c22b0_
+
+v10 result (10 seeds, val): with the tail-reg pilot table in the prompt, Claude declined late changes in 9/10 seeds (19/20 rationales cite the table as noise), 1 seed set ls->0 at 90%. Scores identical to v9 (claude 93.86, +0.63 vs frozen, nondefault 0.31). scripted_pilot_tail_best - scripted_pilot_best = +0.01 [-0.07,0.09]: the info doesn't transfer. After the 5% repair, every remaining lever (EMA, races, late reg) is within ~0.1pp; more tables/tools won't raise nondefault or score in this recipe. Next: a setting with real mid-run headroom or the 10%/5% cadence (T6).
+
+### T28 - code_pattern [src/harness.py]
+_by comment_handler@b275b7e_
+
+v11 translate lever: augment() ALWAYS draws the two default randint(0,5) offset tensors from the data/flip stream; for translate!=2 they are discarded and offsets come from a separate translate_gen(seed) (+555), cropped by a pure gather. translate==2 is the untouched v1-v10 path -> defaults bit-identical, data order independent of magnitude. CUTOUT_SIZES_V6 kept for random_controller/v7 grid.
+
+### T29 - pitfall [scripts/slurm/seeds.sbatch]
+_by comment_handler@b275b7e_
+
+v11: node h001 could not run the Claude CLI (/home/chenhao/.local/bin/claude): every claude -p call returned empty in ~2s, so seed 9's Claude arms silently defaulted to 'continue' (looked like a 0.00 gain). Always grep agent logs for '<<empty or failed claude response>>' after the seeds array; add --exclude=h001 or a 'command -v claude || exit 127' guard.
+
+### T30 - insight [results/tuning/reg_pilot_v4.json, src/run_arms.py]
+_by comment_handler@b275b7e_
+
+v11 pilot v4 (seeds 1000-1002, val): cutout 20 .9375, 24 .9309, c16 translate3 .9393, t4 .9391, c20t3 .9348, c24t4 .9295, c20 ls0 wd.2 .9357, c16 ls.2 wd0.1 .9396 (v2 argmax .9392). Range edge NOT binding; augmentation is exhausted at 30 ep. Claude took the wd0.1 argmax at 5% in 10/10 -> val 93.96, +0.73 vs frozen, +0.10 n.s. over v9; scripted merged-argmax rule +0.11 [-0.02,0.24] over v2 rule. Claude residual over the scripted rule is still ~+0.02.
+
+### T31 - insight [results/tuning/reg_pilot_v2_at2.json, src/run_arms.py]
+_by comment_handler@b275b7e_
+
+v12 pilot (seeds 1000-1002, val): applying pilot-v2 argmax (c16 ls.2 + base_lr 8e-3) at 2% instead of 5% = +0.013 +- 0.29 pp paired (2/3 seeds +), i.e. NULL; argmax unchanged (.9393 vs .9392). The -0.27pp timing cost (T20) is between 5% and 15%; the early repair saturates by 5%. Moving the first decision earlier is not a lever. 11x3 array on ~4 free A100s took ~25 min.
+
+### T32 - code_pattern [src/harness.py, src/run_arms.py]
+_by comment_handler@b275b7e_
+
+v12: run_controlled(..., fracs=None) takes its own cadence; H.DECISION_FRACS (agent arms) vs H.DECISION_FRACS_V9 (agent-free scripted diags / pilot v2) lets agent-free controls keep old timings bit-identically. epoch_log at segment ends only changes history rows, not training state, so frozen stays bit-identical under any cadence.
+
+### T33 - insight [REPORT.md, src/run_arms.py]
+_by comment_handler@b275b7e_
+
+v12 result (10 seeds, val): first decision at 2% -> Claude applied the compound repair at 2% in 10/10 (it always acts at the first decision), but claude v12-v9 = -0.02 [-0.19,0.16]; scripted at2-at5 = -0.02 [-0.21,0.17]; claude-frozen +0.61. Cadence earlier than 5% is exhausted. Every lever after the early repair is within ~0.05pp in this recipe; next attempts need a setting with real mid-run headroom (non-stationary data/schedule, badly misspecified budget), not more cadence/tables/tools.
+
+### T34 - pitfall [scripts/slurm]
+_by comment_handler@b275b7e_
+
+v12: only ~3-4 A100s free on general (j004/j005); 10-task seeds array took ~55 min wall (18 min/task), 11-task pilot ~25 min. Chain smoke->seeds with --dependency=afterok to save queue time; total v12 wall ~2.5h.
 
 --- END UNTRUSTED TIPS ---------------------------------------
 

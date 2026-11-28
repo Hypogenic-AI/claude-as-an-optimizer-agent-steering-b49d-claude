@@ -1,0 +1,10 @@
+{
+ "family": "adamw",
+ "lr": 0.002,
+ "wd": 0.05,
+ "short_budget": 680000,
+ "budget": 1360000,
+ "short_sweep_val_acc": 0.9639999866485596,
+ "pilot_base_lr": 0.008,
+ "note": "transferred start = AdamW at the best LR of the half-budget sweep (CIFAR-10: 15-epoch LR reused at 30); pilot LR repair = full-budget tuned AdamW LR (CIFAR-10: 8e-3)"
+}

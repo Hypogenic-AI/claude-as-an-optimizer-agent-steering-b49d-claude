@@ -5,6 +5,19 @@ training better than tuned static optimizers at equal total compute. It sees cur
 and can switch optimizers, change LR/WD/schedule, roll back or branch, average checkpoints, stop, and run probes.
 Full details are in [REPORT.md](REPORT.md).
 
+## Generalization study (frozen v9 agent; test scores; REPORT.md §G)
+
+| task | seeds | claude − best tuned static (pp, 95% CI) | claude − frozen (pp, 95% CI) | non-default frac. |
+|---|---|---|---|---|
+| CIFAR-10 (main study) | 10 | +0.40 [+0.25, +0.55] | +0.48 [+0.36, +0.61] | 0.31 |
+| CIFAR-100 | 10 | +0.03 [−0.36, +0.42] | +1.73 [+1.45, +2.00] | 0.31 |
+| SVHN | 10 | +0.31 [+0.24, +0.38] | +0.38 [+0.34, +0.43] | 0.34 |
+| GSM8K SFT (Qwen2.5-0.5B base; base model already 34.1%) | 5 | −0.03 [−1.33, +1.26] | +1.56 [+0.00, +3.12] | 0.43 |
+| 4×4-digit multiplication SFT (base 0.4% → ~89%) | 5 | −0.06 [−1.91, +1.79] | −0.02 [−1.80, +1.76] | 0.25 |
+
+Code: `src/gen/` (`vision.py`, `sft.py` with `SFT_TASK=gsm8k|arith`, `analyze.py`). Jobs: `scripts/slurm/gen/array.sbatch`
+with the command lists `scripts/slurm/gen/*.txt`. Data: `scripts/gen/get_gen_data.py`. Outputs: `results/generalization/`.
+
 ## Key findings (5k validation split; test accuracy is measured by the external scorer). This is the v9 run, with all checkpoints regenerated.
 - **v9 adds one TOOL to v8: a charged, paired, multi-epoch branch race with keep-best adoption** (`{"probe":"race",...}` then `adopt_race`; ≤135k discarded per run; the remaining schedule is compressed so the LR still ends at 0 at the budget). With no race the harness is bit-identical to v8 (100/100 non-Claude values match).
 - **Result: pre-registered negative outcome (a).** Claude never raced (0/30 runs). It weighed the race in all 50 available decisions and declined, because the pilot had already settled the open questions within noise. Its runs are otherwise identical to v8: `claude_agent` 93.86 val, +0.63 [0.48, 0.78] vs frozen, +0.70 vs `static_adamw`, +0.03 vs `scripted_pilot_best`. The new cost control `scripted_pilot_best_short` (90k discarded) is −0.05 pp vs `scripted_pilot_best`. See REPORT.md §5.v9.

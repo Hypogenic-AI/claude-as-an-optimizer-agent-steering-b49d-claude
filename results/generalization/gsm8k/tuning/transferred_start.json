@@ -1,0 +1,9 @@
+{
+ "family": "adamw",
+ "lr": 1e-05,
+ "wd": 0.0,
+ "short_budget": 10560,
+ "budget": 21120,
+ "short_sweep_val_acc": 0.496,
+ "pilot_base_lr": 2e-05
+}

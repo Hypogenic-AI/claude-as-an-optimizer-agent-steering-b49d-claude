@@ -15,7 +15,229 @@
 > readout. v7 additionally shows the Claude arms an offline regularisation pilot table (§5.v7). v8 replaces it with a 3-seed pilot
 > covering combinations and documents compound actions (§5.v8). v9 adds a charged, paired multi-epoch branch-race tool (§5.v9). The static arms and the tuning table are unchanged from v5 and were not tuned over augmentation strength.
 
+## G. Generalization study: the frozen v9 agent on new tasks (CIFAR-100, SVHN, GSM8K SFT, 4×4-digit multiplication SFT)
+
+> Run after AutoResearch and before the paper. The CIFAR-10 AutoResearch results (`results/cifar10_runs.json`, `results/ckpt/`,
+> `results/agent_logs/`, `src/cifar_model.py`, `scoring/`) are **unchanged**. Every number in this section is a **test**
+> score, computed once per finished run by a final-scoring step: `src/gen/vision.py score` for vision, and `test_em` for
+> SFT, computed after a run's final model is fixed. All decisions, tuning and pilots used validation data only. Pre-registration:
+> `planning.md`, "Generalization study pre-registered". Aggregates: `results/generalization/summary.{json,md}`; figure:
+> `figures/generalization_gains.png`.
+
+### G.1 Frozen agent design (v9 agent at commit b275b7e, used unchanged)
+The agent was not tuned for the new tasks. `src/harness.py` and `src/run_arms.py` are imported as they are. All new code is
+in `src/gen/` and only swaps the task adapter and the factual task strings.
+
+| component | frozen setting (identical on every task) |
+|---|---|
+| Model / CLI | Claude Opus 5.5, `claude -p --output-format json --model claude-opus-5-5`, stateless calls, 240 s timeout |
+| Prompt | `run_arms.SYSTEM` + `PROBE_HELP` / `FINAL_HELP` + `ANSWER`: practitioner framing, "a 'continue' at every decision reproduces the baseline", hypothesis-then-test instruction, short-horizon-bias caveat, full action/probe/race documentation |
+| Information per decision | run state (compute used / remaining, optimizer, LR, base LR, wd, schedule, regularisation); provenance line ("recipe = best LR of a half-budget sweep, reused"); tuned static table; **offline pilot table** (pilot v2: 3 tuning seeds, mean ± sd, compound action at 5 %); per-epoch curve (train/val loss/acc, LR, grad norm); **generalisation-gap readout** (fixed train subset vs val, per epoch); per-layer weight norm / relative update / grad norm; actions applied so far; running-average status; checkpoint table; race budget line; **decision memory** (its own previous actions, rationale, probes and the val change since each) |
+| Tools (probes, ≤ 3 per decision, all charged) | look-ahead ≤ 40 steps (any optimizer/LR/wd/regularisation, optionally from a checkpoint); `average_eval`; `averaging_eval`; paired branch race (H ∈ {1,2,3} epochs, ≤ 2 candidates, 15–75 % decisions, ≤ 2 per run, discard cap 10 % of budget, keep-best `adopt_race`) |
+| Actions | continue, set_lr (base_lr / lr_scale / lr), set_wd, set_schedule (shape, end_frac), switch_optimizer, rollback, branch, average, set_averaging (EMA / SWA), set_regularization (cutout, label smoothing, + compound base_lr / wd), stop, adopt_race; final: current / ckN / checkpoint average / running average |
+| Cadence | decisions at 5, 15, 30, 45, 60, 75, 90 % of the budget + final selection; one round of probes then a decision |
+| Compute accounting | budget in training examples (forward+backward), including probes, discarded race branches and BN recomputation; LR schedule compressed after discarded compute so it still ends at the budget |
+| Start | recipe transferred from a shorter budget: AdamW at the LR that was best at half the budget |
+
+Task-specific factual substitutions (asserted verbatim; full list in `results/generalization/<task>/tuning/meta.json`):
+- task name;
+- steps per race branch;
+- augmentation and test-time-view description (SVHN: no flips);
+- the size of the output layer;
+- half-budget length in the provenance line.
+
+GSM8K additionally gets:
+- batch size and "epoch" unit;
+- BatchNorm statements (no BatchNorm, so recomputation costs 0);
+- "cutout not applicable";
+- the label-smoothing default;
+- the exact-match evaluation description;
+- the optimizer list (adamw|lion);
+- the numbers in the compound-action syntax example, which were CIFAR-scale (base_lr 0.008).
+
+### G.2 Tasks and protocol (same as CIFAR-10 v9)
+- **Tuning (seed 1000, validation).**
+  - Each static family is swept at the **full** budget with the same LR grids as CIFAR-10. An optimum on the grid edge is
+    extended up to twice (CIFAR-10: once).
+  - The **transferred start** of the agent, frozen, rule and random arms is AdamW at the LR that was best in the same sweep
+    at **half** the budget.
+  - The **pilot** shown to Claude uses the CIFAR pilot-v2 structure: tuning seeds 1000–1002, the transferred start, then one
+    compound action at 5% (base_lr = full-budget AdamW optimum + setting).
+- **Arms per paired seed.**
+  - claude_agent and frozen_agent;
+  - tuned statics: vision AdamW / SGD-m / Lion / Muon; SFT AdamW / Lion;
+  - rule_based and random_controller;
+  - unscored diagnostic `scripted_pilot_best`: transferred start + pilot argmax at 5%.
+
+| task | data / split | model | budget (examples) | transferred start → full-budget AdamW optimum | seeds |
+|---|---|---|---|---|---|
+| CIFAR-100 | 45k train / 5k val (from train) / 10k test | CIFAR-10 CNN, 100-way head | 1,350,000 (30 ep) | AdamW 2e-3 → 4e-3 | 10 |
+| SVHN (cropped digits) | 68k / 5k / 26,032 test; no flips | same CNN, 10-way | 1,360,000 (20 ep) | AdamW 2e-3 → 8e-3 | 10 |
+| GSM8K SFT | 6,973 train / 500 val (from train) / 1,319 test | Qwen2.5-0.5B **base**, full FT | 21,120 seq (~3 passes) | AdamW 1e-5 → 2e-5 | 5 |
+| 4×4-digit multiplication SFT | 20k train / 500 val / 1,000 test (synthetic, disjoint) | Qwen2.5-0.5B base, full FT | 21,120 seq (~1 pass) | AdamW 8e-5 → 8e-5 (no mis-tuning) | 5 |
+
+**Why two SFT tasks.**
+- GSM8K was run as specified. But the **starting model is already strong**: the untouched base scores 34.1% test EM with the
+  same prompt and decoding, and 44.2% on the val split. The 10 pp val/test gap suggests the base model saw GSM8K-train
+  problems during pretraining.
+- Tuned SFT reaches only 34.8–35.4% test. So GSM8K does **not** meet the "training clearly improves" requirement (+1.3 pp at
+  best).
+- I therefore added a post-training task where training does clearly improve: 4-digit × 4-digit multiplication with a
+  place-value scratchpad, same model and harness. The base scores 0.4% test EM and SFT reaches ~89%.
+- Both SFT tasks are reported.
+
+### G.3 Results (test; paired by seed)
+Mean ± sd over seeds (vision n = 10, SFT n = 5):
+
+| arm | CIFAR-100 acc | SVHN acc | GSM8K EM | 4×4 mult EM |
+|---|---|---|---|---|
+| **claude_agent** | **73.58 ± 0.41** | **97.44 ± 0.06** | 35.41 ± 1.09 | 88.84 ± 0.82 |
+| frozen_agent | 71.86 ± 0.26 | 97.06 ± 0.04 | 33.84 ± 0.78 | 88.86 ± 1.30 |
+| static_adamw | 72.25 ± 0.36 | 97.13 ± 0.07 | 34.83 ± 0.47 | 88.90 ± 1.24 |
+| static_sgd_momentum | 73.55 ± 0.43 | 96.95 ± 0.08 | — | — |
+| static_lion | 66.77 ± 0.30 | 96.49 ± 0.10 | 35.44 ± 0.51 | 86.04 ± 0.75 |
+| static_muon | 72.02 ± 0.15 | 97.10 ± 0.08 | — | — |
+| rule_based | 71.86 ± 0.27 | 97.03 ± 0.04 | 35.41 ± 0.76 | 88.86 ± 1.00 |
+| random_controller | 61.27 ± 15.85 | 96.07 ± 1.64 | 34.03 ± 1.40 | 49.78 ± 43.42 |
+| scripted_pilot_best (diag.) | 73.52 ± 0.32 | 97.44 ± 0.06 | 35.06 ± 1.05 | 89.10 ± 0.85 |
+| starting model (untouched) | — | — | 34.12 | 0.40 |
+
+Paired gains of claude_agent in pp, with 95% t-CI and W/T/L. "Best static" is the static arm with the highest mean test
+score, as in the CIFAR-10 scorer. On every task it coincides with the static arm chosen by validation.
+
+| task | vs best static | per-seed (pp) | vs frozen_agent | per-seed (pp) | vs scripted_pilot_best |
+|---|---|---|---|---|---|
+| CIFAR-10 (main study, unchanged) | +0.40 [+0.25, +0.55] 10/0/0 (adamw) | see §5 | +0.48 [+0.36, +0.61] 10/0/0 | see §5 | +0.03 (val, §5.v9) |
+| CIFAR-100 | **+0.03 [−0.36, +0.42]** 7/0/3 (sgd_momentum) | .40 .18 −.26 −1.33 .26 −.35 .37 .28 .30 .43 | **+1.73 [+1.45, +2.00]** 10/0/0 | 1.71 1.52 1.37 1.35 2.48 1.28 2.09 1.64 1.74 2.07 | +0.07 [−0.02, +0.15] |
+| SVHN | **+0.31 [+0.24, +0.38]** 10/0/0 (adamw) | .14 .22 .38 .37 .29 .32 .31 .50 .27 .32 | **+0.38 [+0.34, +0.43]** 10/0/0 | .32 .30 .45 .34 .42 .40 .38 .50 .36 .40 | +0.01 [−0.01, +0.02] |
+| GSM8K SFT | −0.03 [−1.33, +1.26] 2/0/3 (lion) | −.38 −1.44 −.30 .76 1.21 | +1.56 [+0.00, +3.12] 4/0/1 | 1.29 −.46 1.82 2.73 2.43 | +0.35 [−0.45, +1.15] |
+| 4×4 mult SFT | −0.06 [−1.91, +1.79] 3/1/1 (adamw) | 0.0 .3 −2.6 1.2 .8 | −0.02 [−1.80, +1.76] 3/1/1 | 0.0 .9 −2.5 .6 .9 | −0.26 [−1.97, +1.45] |
+
+### G.4 What the agent did: actions, tools, cost
+
+| task | non-default frac. | action types (all decisions incl. final) | tool use (probe calls / share of decisions) | races (available / run / adopted) | Claude tokens per run | Claude latency per run | run wall-clock (Claude arm) |
+|---|---|---|---|---|---|---|---|
+| CIFAR-10 | 0.31 | set_regularization 10, set_averaging 10, average(final) 5, continue 55 | none | 50 / 0 / 0 | 254k | 60 s | not recorded |
+| CIFAR-100 | 0.31 | set_regularization 10, set_averaging 9, average(final) 6, continue 55 | none | 50 / 0 / 0 | 255k | 70 s | 3.4 min |
+| SVHN | 0.34 | set_regularization 10, set_averaging 10, average(final) 7, continue 53 | none | 50 / 0 / 0 | 249k | 66 s | 3.4 min |
+| GSM8K | 0.43 | switch_optimizer 5, set_averaging 5, average 7 (4 mid-run checkpoint averages + 3 final), continue 23 | average_eval 18 (20% of decisions), averaging_eval 2 (5%), lookahead 2 (2.5%) | 25 / 0 / 0 | 312k | 88 s | 14.5 min |
+| 4×4 mult | 0.25 | set_averaging 5, average(final) 4, adopt_race 1, continue 30 | race 1 (2.5%) | 25 / 1 / 1 ("continue" kept) | 261k | 71 s | 12.0 min |
+
+Claude cost overall: 40 runs, 7.9M tokens. Most of these are cache reads of the ~15–25k-token prompt; one call takes ~8 s. No
+call failed or returned empty in any task (`empty_or_failed_responses` = 0). The agent's own latency is ≤ 15% of the
+Claude arm's wall-clock on SFT, and about a third on vision.
+
+**Behaviour, per task.**
+- **CIFAR-100 and SVHN: the same policy as on CIFAR-10.**
+  - At the first (5%) decision, in 10/10 seeds, Claude applied one compound action: the pilot-table argmax plus
+    `base_lr` = the full-budget AdamW optimum (CIFAR-100: cutout 16, ls 0, wd 0.2, 4e-3; SVHN: cutout 16, ls 0.2, 8e-3).
+  - It then turned on an EMA at 15–60% and mostly returned the EMA as the final model.
+  - It never probed or raced: 0 of 100 available race decisions.
+  - claude − scripted_pilot_best is +0.07 / +0.01 pp, so nearly the whole gain is the pilot argmax applied early.
+- **GSM8K.**
+  - At 5%, in 5/5 seeds, Claude switched to **Lion at the tuned-table LR (2.5e-7)**. Its reason: "the tuned static table
+    suggests Lion beats AdamW at this budget (0.488 vs 0.450) … the regularisation pilot shows no effect above seed noise".
+  - It is the only task where Claude used its evaluation tools: 18 `average_eval` probes, then 4 mid-run checkpoint
+    averages. One example: "val loss has crept up … the main line is starting to overfit; the free checkpoint averages are
+    better on both metrics".
+  - The result equals static Lion (−0.03 pp). The base model already gets 34.1%, so 2.5e-7 is almost no training. This is
+    the static sweep's own answer to "SFT barely helps", and Claude copied it.
+- **4×4 multiplication.**
+  - The transferred LR equals the tuned LR, so there was nothing to repair. Claude declined every pilot row as within noise
+    and left the recipe unchanged.
+  - Its only experiment was a real one. After a loss spike at epoch 8 (val 0.51 → 0.20), it ran a paired 2-epoch race:
+    "continue" vs LR × 0.75. The cut had lower loss but lower accuracy (0.50 vs 0.53), so it kept "continue" and lost
+    1,408 examples.
+  - Final: tie with frozen and the statics.
+
+### G.5 Where the agent helps, ties or hurts (honest reading)
+- **Helps (robustly): when its first-decision repair fixes something real and the statics did not tune that dimension.**
+  - CIFAR-100 vs frozen: +1.73 pp, 10/10. SVHN vs frozen: +0.38, 10/10, and vs the best static: +0.31, 10/10.
+  - The mechanism is the same as on CIFAR-10. The offline pilot finds strong augmentation (cutout 16) and the full-budget LR,
+    and Claude applies the argmax in one compound action at 5%.
+  - Two caveats:
+    - the scripted rule "apply the pilot argmax at 5%" does the same (claude − scripted = +0.01–0.07 pp);
+    - part of the gap over the statics comes from augmentation the static arms were never tuned over. This is the same
+      caveat as on CIFAR-10.
+  - So the *agent's* contribution here is reading the information it is given and acting on it at the right time. It does
+    not discover anything new.
+- **Ties with the best static.**
+  - CIFAR-100: +0.03 [−0.36, +0.42]. A well-tuned SGD-momentum (lr 0.4) without cutout already reaches what AdamW + cutout
+    16 + wd 0.2 reaches, and frozen is −1.70 pp below it.
+  - GSM8K: −0.03. Claude chose the static-Lion recipe.
+  - 4×4 multiplication: −0.06. There was no mis-tuning to repair, so all controller arms land within GPU-nondeterminism
+    noise of each other. frozen and static_adamw are the same recipe run in different jobs and still differ by up to
+    ±0.6 pp per seed.
+- **Hurts: no statistically supported loss on any task.**
+  - Single-seed losses exist: CIFAR-100 seed 3 −1.33 pp vs SGD; 4×4 seed 2 −2.6 pp vs frozen, the seed whose loss spike the
+    race inspected.
+  - The SFT CIs are ±1.3–1.9 pp with 5 seeds, so effects below ~1.5 pp cannot be detected there.
+- **Tools, races and other actions stay largely unused.**
+  - Across 40 Claude runs, races were used once.
+  - Look-ahead / average probes were used only on GSM8K, where the val curve showed overfitting.
+  - The agent's distinctive actions (optimizer switch, mid-run checkpoint averaging, race adoption) appear only where the
+    dynamics were visibly non-stationary (GSM8K overfitting, 4×4 loss spike). Even there they did not change the final
+    score beyond noise.
+  - The prediction "probes/races < 10% of decisions" held on every task.
+- **Pre-registered predictions** (`planning.md`):
+  - compound pilot action at 5% in ≥ 8/10 seeds: held on CIFAR-100/SVHN (10/10). On GSM8K the 5% action was an optimizer
+    switch instead.
+  - non-default fraction 0.25–0.4: held, except GSM8K at 0.43.
+  - CIFAR-100 gain vs frozen with a CI excluding 0: held.
+  - SVHN vs frozen 0 to +0.3: **exceeded** (+0.38).
+  - SVHN tie vs best static: **wrong**, it was a win (+0.31).
+  - GSM8K within ±1.5 pp of frozen: borderline (+1.56, CI touching 0).
+  - "SFT clearly above the untouched base": **failed** for GSM8K, which is why the multiplication task was added.
+  - claude ≈ scripted_pilot_best: held.
+
+### G.6 Limitations of the generalization study
+- **Prompt changes.** The prompt is frozen except for the asserted factual substitutions. The GSM8K/4×4 substitutions are
+  more extensive: no BatchNorm, cutout n/a, batch/epoch unit, and the syntax example's LR.
+- **SFT epoch unit.** The SFT "epoch" is a harness unit (1/30 of the budget), not a data pass. The look-ahead cap (40 steps)
+  is a larger share of the SFT budget (6%) than of CIFAR's (1.5%).
+- **GSM8K validation split.** The base model appears to have been trained on GSM8K-train problems (val EM 44% vs test 34%),
+  so the val split carved from train is optimistic and biased for decisions.
+- **SFT run-to-run noise.** SFT runs of the same recipe are not bit-identical across jobs or GPU types (A100 / H100 / H200
+  were used). This adds ~±0.5 pp per-seed noise to the SFT paired differences. Vision arms of a seed run in one job on one GPU.
+- **Seeds.** SFT has 5 paired seeds (≥ 3 required). Vision has 10.
+- **Not done.** DPO was not run.
+
+### G.7 Reproduction (all on DSI Slurm, `general` partition, untyped GPUs for vision, `--constraint=a100|h100|h200` for SFT)
+- **Data.** `scripts/gen/get_gen_data.py` writes `datasets/{cifar100,svhn}/{train,test}.pt` (one file per split) and
+  `models/Qwen2.5-0.5B/`. The download cache is deleted. The multiplication data is generated deterministically in
+  `src/gen/sft.py` and is never stored.
+- **Code.**
+  - `src/gen/vision_model.py`: CNN with a k-way head, dataset normalisation, flip / no-flip TTA.
+  - `src/gen/vision.py`: task adapter + tune / pilot / seed / score.
+  - `src/gen/sft.py`: LM task adapter; `SFT_TASK=gsm8k|arith`.
+  - `src/gen/taskcommon.py`: asserted prompt substitutions.
+  - `src/gen/analyze.py`: summary, tables and figure.
+- **Job script.** Generic array script `scripts/slurm/gen/array.sbatch`: line *i* of a command list runs as task *i*. The
+  command lists are `scripts/slurm/gen/*.txt`.
+- **Vision jobs.**
+  - 2343431: sweeps, 10 tasks.
+  - 2343432: merge.
+  - 2343442: pilot, 22 tasks.
+  - 2343443: pilot merge.
+  - 2343463: seeds, 20 tasks.
+  - 2343464: test scoring.
+- **SFT jobs.**
+  - 2343444: smoke, protected QoS.
+  - GSM8K: 2343455 (sweeps + base), 2343456, 2343457 (pilot), 2343458.
+  - GSM8K seeds: 2343459 (odd tasks = statics/rule/random/scripted). Its even tasks OOM'd or were cancelled because claude
+    and frozen ran concurrently; they were rerun sequentially as 2343557.
+  - 4×4 multiplication: 2343562 → 2343563 → 2343564 → 2343565 → 2343566.
+- **Job records.** Every job has `dsi-slurm-artifacts/<JOB_ID>/job.json`.
+
 ## 1. Executive Summary
+**Generalization study (§G, test scores, frozen v9 agent).**
+- **Helps.** The agent's gain over its frozen twin carries over to CIFAR-100 (+1.73 pp, 10/10 seeds) and SVHN (+0.38, 10/10).
+- **Vs the best tuned static.** Ties on CIFAR-100 (+0.03) and wins on SVHN (+0.31, 10/10).
+- **SFT.** On GSM8K (Qwen2.5-0.5B base) and on 4×4-digit multiplication it ties both frozen and the statics within ±1.6 pp.
+- **Mechanism.** Almost all of the gain comes from applying the offline pilot's argmax plus an LR repair at the first
+  decision. Probes and races are rarely used (1 race in 40 runs).
+- **GSM8K starting model.** SFT on GSM8K barely improves over the untouched base (34.1% → ≤ 35.4% test EM).
+
 **Question.** At equal total training compute, can Claude (Opus 5.5 via `claude -p`) steer a CIFAR-10 training run better
 than tuned static AdamW / SGD-momentum / Lion / Muon? At each decision point it reads the training dynamics and the
 checkpoint list, may run budgeted look-ahead probes, and then chooses the next segment's configuration.

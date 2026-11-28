@@ -1,0 +1,4 @@
+export SFT_TASK=arith PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; .venv/bin/python src/gen/sft.py tune adamw full
+export SFT_TASK=arith PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; .venv/bin/python src/gen/sft.py tune lion full
+export SFT_TASK=arith PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; .venv/bin/python src/gen/sft.py tune adamw short
+export SFT_TASK=arith PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; .venv/bin/python src/gen/sft.py base

@@ -1,0 +1,7 @@
+export SFT_TASK=arith PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; .venv/bin/python src/gen/sft.py pilot 0
+export SFT_TASK=arith PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; .venv/bin/python src/gen/sft.py pilot 1
+export SFT_TASK=arith PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; .venv/bin/python src/gen/sft.py pilot 2
+export SFT_TASK=arith PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; .venv/bin/python src/gen/sft.py pilot 3
+export SFT_TASK=arith PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; .venv/bin/python src/gen/sft.py pilot 4
+export SFT_TASK=arith PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; .venv/bin/python src/gen/sft.py pilot 5
+export SFT_TASK=arith PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; .venv/bin/python src/gen/sft.py pilot 6

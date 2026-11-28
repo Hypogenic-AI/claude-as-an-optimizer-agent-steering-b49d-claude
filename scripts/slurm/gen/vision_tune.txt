@@ -1,0 +1,10 @@
+.venv/bin/python src/gen/vision.py tune cifar100 adamw full
+.venv/bin/python src/gen/vision.py tune cifar100 sgd_momentum full
+.venv/bin/python src/gen/vision.py tune cifar100 lion full
+.venv/bin/python src/gen/vision.py tune cifar100 muon full
+.venv/bin/python src/gen/vision.py tune cifar100 adamw short
+.venv/bin/python src/gen/vision.py tune svhn adamw full
+.venv/bin/python src/gen/vision.py tune svhn sgd_momentum full
+.venv/bin/python src/gen/vision.py tune svhn lion full
+.venv/bin/python src/gen/vision.py tune svhn muon full
+.venv/bin/python src/gen/vision.py tune svhn adamw short
