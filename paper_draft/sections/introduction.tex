@@ -1,0 +1,48 @@
+\section{Introduction}
+\label{sec:intro}
+
+Optimizers, learning-rate (LR) schedules and regularisers are usually fixed before training starts. Experienced practitioners do not work this way. They watch a run, lower the LR on a plateau, roll back after a loss spike, restart from a good checkpoint with a different optimizer, or average the last few checkpoints. LLM agents can now read training curves about as well as specialist forecasters~\citep{zhao2026teaLeaves}, and they already run whole experiment loops. A natural question follows: {\bf can a general LLM agent make these in-run decisions better than a well-tuned fixed recipe, at the same total compute?}
+
+The question is easy to ask and hard to answer fairly. Prior systems that let an LLM steer a live run compare against weak baselines or do not match compute. Interactive Training lets an LLM halve or double the LR against a deliberately poor constant LR~\citep{zhang2025interactive}. Its successor reports the best of ten rounds against one reference run~\citep{zhang2026interactive2}. LLMZero lets \claude choose hyperparameters and resume checkpoints in a GRPO tree search, with single seeds and gains of 1--3 points~\citep{fang2026llmzero}. At the same time, careful benchmarks show that most claimed optimizer gains shrink against a properly tuned AdamW~\citep{wen2025fantastic,kaddour2023notrain}. A tuned \cifar recipe also leaves only about 0--0.2\pp of headroom for any agent~\citep{huai2026agenthpobench}. No prior work tests a rich in-run action space (optimizer switching, rollback, branching, averaging) against \emph{tuned} AdamW, SGD, Lion and Muon with paired seeds and all agent compute charged.
+
+We build such a test. A segmented training harness pauses at 5, 15, 30, 45, 60, 75 and 90\% of the budget and once at the end (\figref{fig:method}). At each pause, \claude, called through \texttt{claude -p} as an off-the-shelf agent, receives a text report. The report covers the curves, per-layer statistics, a generalisation-gap readout, the checkpoint list, a static tuning table and its own earlier decisions. \claude may request charged probes, then chooses one action for the next segment. The budget counts every training example the agent touches, including probes, discarded branches and BatchNorm recomputation. Its \emph{frozen twin} runs the same harness but always answers ``continue'', so the difference between the two isolates the value of the decisions.
+
+We ran nine harness versions, each pre-registered and each changing one axis (information, actions or tools). This lets us ask not only {\bf whether} the agent helps but {\bf where the help comes from}. Our main findings are:
+\begin{itemize}[leftmargin=*,itemsep=0pt,topsep=2pt]
+    \item \textbf{From a tuned start, the agent rationally does almost nothing.} On a recipe tuned at the run's own budget, \claude chose ``continue'' at 70/70 decisions (v2). Given a free averaging lever (v3), it adopted the lever but gained only $+0.03$\pp.
+    \item \textbf{From a transferred start, it repairs the recipe early and wins.} The start is AdamW at the LR that was best for half the budget. From there, the final agent gains $+0.48$\pp [0.36, 0.61] test accuracy over its frozen twin and $+0.40$\pp [0.25, 0.55] over the best tuned static optimizer on \cifar, winning on 10/10 seeds in both cases.
+    \item \textbf{The gain is the information, not discovery.} Across versions the gain grows mainly as the evidence improves: an LR table, then a one-seed and finally a three-seed regularisation pilot. A scripted rule that applies the same evidence matches the agent to within $+0.03$\pp. Given an exact paired branch-race tool, \claude never used it in 30 runs and explained why.
+    \item \textbf{The behaviour transfers.} With the agent frozen, gains carry over to \cifarh ($+1.73$\pp vs.\ frozen) and \svhn ($+0.31$\pp vs.\ best static, 10/10). On two \qwen fine-tuning tasks the agent ties both frozen and the statics.
+\end{itemize}
+
+\noindent Our contributions are:
+\begin{itemize}[leftmargin=*,itemsep=0pt,topsep=2pt]
+    \item We build a compute-accounted, paired-seed harness for in-run LLM steering. It has a rich action space, charged probes and an exact branch-race tool, and it is bit-identical to the static recipe when the agent always continues.
+    \item We conduct a version-by-version ablation over information, actions and tools that decomposes the agent's gain into evidence it was given and judgement it added.
+    \item We evaluate the frozen agent on four new tasks across vision and LLM fine-tuning, with test scores computed once after each run's final model is fixed.
+    \item We document the agent's behaviour (actions, probes, quoted reasoning and cost) and identify when in-run steering helps, ties or is unnecessary.
+\end{itemize}
+
+\Secref{sec:related} reviews related work. \Secref{sec:method} describes the harness, arms and protocol. \Secref{sec:results} reports results, \secref{sec:discussion} discusses limitations, and \secref{sec:conclusion} concludes.
+
+\begin{figure}[t]
+\centering
+\resizebox{0.95\linewidth}{!}{%
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners=2pt, align=center, font=\small, minimum height=1.0cm, inner sep=4pt},
+  arr/.style={-{Latex[length=2mm]}, thick}]
+\node[box, fill=blue!6, text width=2.6cm] (seg) {Train segment\\ \footnotesize (current recipe)};
+\node[box, fill=gray!8, text width=3.6cm, right=0.7cm of seg] (rep) {Text report\\ \footnotesize curves, layer stats, gap readout, checkpoints, tuning table, pilot, memory};
+\node[box, fill=orange!10, text width=2.8cm, right=0.7cm of rep] (cl) {\claude (\texttt{claude -p})\\ \footnotesize hypothesis $\rightarrow$ probes?};
+\node[box, fill=green!8, text width=3.0cm, right=0.7cm of cl] (act) {Action\\ \footnotesize LR/WD/schedule, switch, rollback, average, regularise, race adopt, stop};
+\node[box, fill=red!6, text width=3.2cm, below=0.6cm of cl] (probe) {Charged probes\\ \footnotesize $\le$40-step look-ahead, checkpoint/average eval, paired 1--3 epoch race};
+\draw[arr] (seg) -- (rep);
+\draw[arr] (rep) -- (cl);
+\draw[arr] (cl) -- (act);
+\draw[arr] (cl.south west) ++(0.3,0) -- ([xshift=0.3cm]probe.north west);
+\draw[arr] ([xshift=-0.3cm]probe.north east) -- ([xshift=-0.3cm]cl.south east);
+\draw[arr] (act.north) -- ++(0,0.55) -| node[pos=0.25, above, font=\footnotesize]{next segment; all examples (incl.\ probes, discarded branches) charged to one budget} (seg.north);
+\end{tikzpicture}}
+\caption{The in-run steering loop. Training pauses at 5/15/30/45/60/75/90\% of the budget and at the end. \claude reads a text report, may request up to three charged probes (a second call receives their results), and returns one (possibly compound) action. The frozen twin answers ``continue'' everywhere and is bit-identical to the static recipe it starts from.}
+\label{fig:method}
+\end{figure}

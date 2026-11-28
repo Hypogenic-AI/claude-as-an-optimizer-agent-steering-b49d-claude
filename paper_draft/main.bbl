@@ -1,0 +1,279 @@
+\begin{thebibliography}{41}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[Baydin et~al.(2018)Baydin, Cornish, Rubio, Schmidt, and
+  Wood]{baydin2018hypergradient}
+At{\i}l{\i}m~G{\"u}ne{\c{s}} Baydin, Robert Cornish, David~Mart{\'i}nez Rubio,
+  Mark Schmidt, and Frank Wood.
+\newblock Online learning rate adaptation with hypergradient descent.
+\newblock In \emph{International Conference on Learning Representations}, 2018.
+
+\bibitem[Chen et~al.(2023)Chen, Liang, Huang, Real, Wang, Liu, Pham, Dong,
+  Luong, Hsieh, Lu, and Le]{chen2023lion}
+Xiangning Chen, Chen Liang, Da~Huang, Esteban Real, Kaiyuan Wang, Yao Liu, Hieu
+  Pham, Xuanyi Dong, Thang Luong, Cho-Jui Hsieh, Yifeng Lu, and Quoc~V. Le.
+\newblock Symbolic discovery of optimization algorithms.
+\newblock In \emph{Advances in Neural Information Processing Systems}, 2023.
+
+\bibitem[Cobbe et~al.(2021)Cobbe, Kosaraju, Bavarian, Chen, Jun, Kaiser,
+  Plappert, Tworek, Hilton, Nakano, Hesse, and Schulman]{cobbe2021gsm8k}
+Karl Cobbe, Vineet Kosaraju, Mohammad Bavarian, Mark Chen, Heewoo Jun, Lukasz
+  Kaiser, Matthias Plappert, Jerry Tworek, Jacob Hilton, Reiichiro Nakano,
+  Christopher Hesse, and John Schulman.
+\newblock Training verifiers to solve math word problems.
+\newblock \emph{arXiv preprint arXiv:2110.14168}, 2021.
+
+\bibitem[Dahl et~al.(2023)Dahl, Schneider, Nado, Agarwal, Sastry, Hennig,
+  et~al.]{dahl2023algoperf}
+George~E. Dahl, Frank Schneider, Zachary Nado, Naman Agarwal,
+  Chandramouli~Shama Sastry, Philipp Hennig, et~al.
+\newblock Benchmarking neural network training algorithms.
+\newblock \emph{arXiv preprint arXiv:2306.07179}, 2023.
+
+\bibitem[Defazio et~al.(2024)Defazio, Yang, Mehta, Mishchenko, Khaled, and
+  Cutkosky]{defazio2024schedulefree}
+Aaron Defazio, Xingyu Yang, Harsh Mehta, Konstantin Mishchenko, Ahmed Khaled,
+  and Ashok Cutkosky.
+\newblock The road less scheduled.
+\newblock In \emph{Advances in Neural Information Processing Systems}, 2024.
+
+\bibitem[DeVries and Taylor(2017)]{devries2017cutout}
+Terrance DeVries and Graham~W. Taylor.
+\newblock Improved regularization of convolutional neural networks with cutout.
+\newblock \emph{arXiv preprint arXiv:1708.04552}, 2017.
+
+\bibitem[Dong et~al.(2025)Dong, Yang, Liang, Feng, and Ran]{adalrs2025}
+Hongyuan Dong, Dingkang Yang, Xiao Liang, Chao Feng, and Jiao Ran.
+\newblock {AdaLRS}: Loss-guided adaptive learning rate search for efficient
+  foundation model pretraining.
+\newblock \emph{arXiv preprint arXiv:2506.13274}, 2025.
+
+\bibitem[Fang et~al.(2026)Fang, Zhu, Han, Zhang, Pan, Yang, Zhang, Gai, Tang,
+  Hu, Zhu, Rangwala, Karypis, and Wang]{fang2026llmzero}
+Haoyang Fang, Wei Zhu, Boran Han, Alex Zhang, Zhenyu Pan, Shuo Yang, Shuai
+  Zhang, Jiading Gai, Peng Tang, Cuixiong Hu, Xuan Zhu, Huzefa Rangwala, George
+  Karypis, and Bernie Wang.
+\newblock {LLMZero}: Discovering adaptive training strategies for {RL}
+  post-training via {LLM} agents.
+\newblock \emph{arXiv preprint arXiv:2606.18388}, 2026.
+
+\bibitem[Ferreira et~al.(2026)Ferreira, Wobbe, Krishnakumar, Hutter, and
+  Zela]{ferreira2026classical}
+Fabio Ferreira, Lucca Wobbe, Arjun Krishnakumar, Frank Hutter, and Arber Zela.
+\newblock Can {LLMs} beat classical hyperparameter optimization algorithms? {A}
+  study on autoresearch.
+\newblock \emph{arXiv preprint arXiv:2603.24647}, 2026.
+
+\bibitem[Hu et~al.(2024)Hu, Tu, Han, He, Cui, et~al.]{hu2024minicpm}
+Shengding Hu, Yuge Tu, Xu~Han, Chaoqun He, Ganqu Cui, et~al.
+\newblock {MiniCPM}: Unveiling the potential of small language models with
+  scalable training strategies.
+\newblock \emph{arXiv preprint arXiv:2404.06395}, 2024.
+
+\bibitem[Huai et~al.(2026)Huai, Fan, Chen, Zheng, Wang, Chen, Zhou, and
+  Huang]{huai2026agenthpobench}
+Tianyu Huai, Tingshuo Fan, Xinchi Chen, Yining Zheng, Yuxin Wang, Shuang Chen,
+  Jie Zhou, and Xuanjing Huang.
+\newblock {AgentHPOBench}: A benchmark for evaluating {LLM} agents as
+  sequential hyperparameter optimizers.
+\newblock \emph{arXiv preprint arXiv:2607.29626}, 2026.
+
+\bibitem[Izmailov et~al.(2018)Izmailov, Podoprikhin, Garipov, Vetrov, and
+  Wilson]{izmailov2018swa}
+Pavel Izmailov, Dmitrii Podoprikhin, Timur Garipov, Dmitry Vetrov, and
+  Andrew~Gordon Wilson.
+\newblock Averaging weights leads to wider optima and better generalization.
+\newblock In \emph{Conference on Uncertainty in Artificial Intelligence}, 2018.
+
+\bibitem[Jaderberg et~al.(2017)Jaderberg, Dalibard, Osindero, Czarnecki,
+  Donahue, Razavi, Vinyals, Green, Dunning, Simonyan, et~al.]{jaderberg2017pbt}
+Max Jaderberg, Valentin Dalibard, Simon Osindero, Wojciech~M. Czarnecki, Jeff
+  Donahue, Ali Razavi, Oriol Vinyals, Tim Green, Iain Dunning, Karen Simonyan,
+  et~al.
+\newblock Population based training of neural networks.
+\newblock \emph{arXiv preprint arXiv:1711.09846}, 2017.
+
+\bibitem[Jordan(2024)]{jordan2024airbench}
+Keller Jordan.
+\newblock 94\% on {CIFAR-10} in 3.29 seconds on a single {GPU}.
+\newblock \emph{arXiv preprint arXiv:2404.00498}, 2024.
+
+\bibitem[Jordan et~al.(2024)Jordan, Jin, Boza, You, Cesista, Newhouse, and
+  Bernstein]{jordan2024muon}
+Keller Jordan, Yuchen Jin, Vlado Boza, Jiacheng You, Franz Cesista, Laker
+  Newhouse, and Jeremy Bernstein.
+\newblock Muon: An optimizer for hidden layers in neural networks.
+\newblock \url{https://kellerjordan.github.io/posts/muon/}, 2024.
+
+\bibitem[Kaddour(2022)]{kaddour2022stop}
+Jean Kaddour.
+\newblock Stop wasting my time! {S}aving days of {ImageNet} and {BERT} training
+  with latest weight averaging.
+\newblock \emph{arXiv preprint arXiv:2209.14981}, 2022.
+
+\bibitem[Kaddour et~al.(2023)Kaddour, Key, Nawrot, Minervini, and
+  Kusner]{kaddour2023notrain}
+Jean Kaddour, Oscar Key, Piotr Nawrot, Pasquale Minervini, and Matt~J. Kusner.
+\newblock No train no gain: Revisiting efficient training algorithms for
+  transformer-based language models.
+\newblock In \emph{Advances in Neural Information Processing Systems}, 2023.
+
+\bibitem[Krizhevsky(2009)]{krizhevsky2009cifar}
+Alex Krizhevsky.
+\newblock Learning multiple layers of features from tiny images.
+\newblock Technical report, University of Toronto, 2009.
+
+\bibitem[Liu et~al.(2025)Liu, Su, Yao, Jiang, Lai, et~al.]{liu2025muon}
+Jingyuan Liu, Jianlin Su, Xingcheng Yao, Zhejun Jiang, Guokun Lai, et~al.
+\newblock Muon is scalable for {LLM} training.
+\newblock \emph{arXiv preprint arXiv:2502.16982}, 2025.
+
+\bibitem[Liu et~al.(2024{\natexlab{a}})Liu, Gao, and Li]{liu2024agenthpo}
+Siyi Liu, Chen Gao, and Yong Li.
+\newblock {AgentHPO}: Large language model agent for hyper-parameter
+  optimization.
+\newblock \emph{arXiv preprint arXiv:2402.01881}, 2024{\natexlab{a}}.
+
+\bibitem[Liu et~al.(2024{\natexlab{b}})Liu, Astorga, Seedat, and van~der
+  Schaar]{liu2024llambo}
+Tennison Liu, Nicol{\'a}s Astorga, Nabeel Seedat, and Mihaela van~der Schaar.
+\newblock Large language models to enhance {B}ayesian optimization.
+\newblock In \emph{International Conference on Learning Representations},
+  2024{\natexlab{b}}.
+
+\bibitem[Loshchilov and Hutter(2019)]{loshchilov2019adamw}
+Ilya Loshchilov and Frank Hutter.
+\newblock Decoupled weight decay regularization.
+\newblock In \emph{International Conference on Learning Representations}, 2019.
+
+\bibitem[Netzer et~al.(2011)Netzer, Wang, Coates, Bissacco, Wu, and
+  Ng]{netzer2011svhn}
+Yuval Netzer, Tao Wang, Adam Coates, Alessandro Bissacco, Bo~Wu, and Andrew~Y.
+  Ng.
+\newblock Reading digits in natural images with unsupervised feature learning.
+\newblock In \emph{NIPS Workshop on Deep Learning and Unsupervised Feature
+  Learning}, 2011.
+
+\bibitem[Pandey et~al.(2026)Pandey, Chaturvedi, and Rana]{pandey2026aos}
+Alok~Kumar Pandey, Umang Chaturvedi, and Aatish Rana.
+\newblock {AOS}: Adaptive optimizer switching via training-state signals for
+  faster convergence and better generalization.
+\newblock \emph{arXiv preprint arXiv:2608.01997}, 2026.
+
+\bibitem[Parker-Holder et~al.(2020)Parker-Holder, Nguyen, and
+  Roberts]{parkerholder2020pb2}
+Jack Parker-Holder, Vu~Nguyen, and Stephen~J. Roberts.
+\newblock Provably efficient online hyperparameter optimization with
+  population-based bandits.
+\newblock In \emph{Advances in Neural Information Processing Systems}, 2020.
+
+\bibitem[{Qwen Team}(2025)]{qwen2025qwen25}
+{Qwen Team}.
+\newblock {Qwen2.5} technical report.
+\newblock \emph{arXiv preprint arXiv:2412.15115}, 2025.
+
+\bibitem[Sanyal et~al.(2023)Sanyal, Neerkaje, Kaddour, Kumar, and
+  Sanghavi]{sanyal2023lawa}
+Sunny Sanyal, Atula Neerkaje, Jean Kaddour, Abhishek Kumar, and Sujay Sanghavi.
+\newblock Early weight averaging meets high learning rates for {LLM}
+  pre-training.
+\newblock \emph{arXiv preprint arXiv:2306.03241}, 2023.
+
+\bibitem[Semenov et~al.(2025)Semenov, Pagliardini, and
+  Jaggi]{semenov2025benchmarking}
+Andrei Semenov, Matteo Pagliardini, and Martin Jaggi.
+\newblock Benchmarking optimizers for large language model pretraining.
+\newblock \emph{arXiv preprint arXiv:2509.01440}, 2025.
+
+\bibitem[Subramanian et~al.(2025)Subramanian, Krishnamoorthy, and
+  Murthy]{greedylr2025}
+Shreyas Subramanian, Bala Krishnamoorthy, and Pranav Murthy.
+\newblock Dynamic learning rate scheduling based on loss changes leads to
+  faster convergence.
+\newblock \emph{arXiv preprint arXiv:2512.14527}, 2025.
+
+\bibitem[Swersky et~al.(2014)Swersky, Snoek, and Adams]{swersky2014freezethaw}
+Kevin Swersky, Jasper Snoek, and Ryan~P. Adams.
+\newblock Freeze-thaw {B}ayesian optimization.
+\newblock arXiv preprint arXiv:1406.3896, 2014.
+
+\bibitem[Szegedy et~al.(2016)Szegedy, Vanhoucke, Ioffe, Shlens, and
+  Wojna]{szegedy2016rethinking}
+Christian Szegedy, Vincent Vanhoucke, Sergey Ioffe, Jon Shlens, and Zbigniew
+  Wojna.
+\newblock Rethinking the inception architecture for computer vision.
+\newblock In \emph{IEEE Conference on Computer Vision and Pattern Recognition},
+  2016.
+
+\bibitem[Wen et~al.(2024)Wen, Li, Wang, Hall, Liang, and
+  Ma]{wen2024riverValley}
+Kaiyue Wen, Zhiyuan Li, Jason Wang, David Hall, Percy Liang, and Tengyu Ma.
+\newblock Understanding warmup-stable-decay learning rates: A river valley loss
+  landscape perspective.
+\newblock \emph{arXiv preprint arXiv:2410.05192}, 2024.
+
+\bibitem[Wen et~al.(2025)Wen, Hall, Ma, and Liang]{wen2025fantastic}
+Kaiyue Wen, David Hall, Tengyu Ma, and Percy Liang.
+\newblock Fantastic pretraining optimizers and where to find them.
+\newblock \emph{arXiv preprint arXiv:2509.02046}, 2025.
+
+\bibitem[Wortsman et~al.(2022)Wortsman, Ilharco, Gadre, Roelofs, Gontijo-Lopes,
+  Morcos, Namkoong, Farhadi, Carmon, Kornblith, and Schmidt]{wortsman2022soups}
+Mitchell Wortsman, Gabriel Ilharco, Samir~Yitzhak Gadre, Rebecca Roelofs,
+  Raphael Gontijo-Lopes, Ari~S. Morcos, Hongseok Namkoong, Ali Farhadi, Yair
+  Carmon, Simon Kornblith, and Ludwig Schmidt.
+\newblock Model soups: Averaging weights of multiple fine-tuned models improves
+  accuracy without increasing inference time.
+\newblock In \emph{International Conference on Machine Learning}, 2022.
+
+\bibitem[Xu et~al.(2019)Xu, Dai, Kemp, and Metz]{xu2019learning}
+Zhen Xu, Andrew~M. Dai, Jonas Kemp, and Luke Metz.
+\newblock Learning an adaptive learning rate schedule.
+\newblock \emph{arXiv preprint arXiv:1909.09712}, 2019.
+
+\bibitem[Yang et~al.(2024)Yang, Wang, Lu, Liu, Le, Zhou, and
+  Chen]{yang2023opro}
+Chengrun Yang, Xuezhi Wang, Yifeng Lu, Hanxiao Liu, Quoc~V. Le, Denny Zhou, and
+  Xinyun Chen.
+\newblock Large language models as optimizers.
+\newblock In \emph{International Conference on Learning Representations}, 2024.
+
+\bibitem[Zhang et~al.(2023)Zhang, Desai, Bae, Lorraine, and
+  Ba]{zhang2023llmhpo}
+Michael~R. Zhang, Nishkrit Desai, Juhan Bae, Jonathan Lorraine, and Jimmy Ba.
+\newblock Using large language models for hyperparameter optimization.
+\newblock \emph{arXiv preprint arXiv:2312.04528}, 2023.
+
+\bibitem[Zhang et~al.(2025)Zhang, Lu, and Deng]{zhang2025interactive}
+Wentao Zhang, Yang Lu, and Yuntian Deng.
+\newblock Interactive training: Feedback-driven neural network optimization.
+\newblock In \emph{Proceedings of EMNLP: System Demonstrations}, 2025.
+\newblock arXiv:2510.02297.
+
+\bibitem[Zhang et~al.(2026)Zhang, Pan, Zhou, Lu, and
+  Deng]{zhang2026interactive2}
+Wentao Zhang, Xuanhe Pan, Han Zhou, Yang Lu, and Yuntian Deng.
+\newblock Interactive training 2: Auditable control plane for live model
+  training.
+\newblock \emph{arXiv preprint arXiv:2607.18314}, 2026.
+
+\bibitem[Zhao et~al.(2026{\natexlab{a}})Zhao, Li, Chen, Tian, Yu, and
+  Wu]{zhao2026teaLeaves}
+Xinran Zhao, Xiang Li, Tong Chen, Jinchuan Tian, Zichun Yu, and Tongshuang Wu.
+\newblock Reading the tea leaves, again: Can large language models predict
+  language model training runs?
+\newblock \emph{arXiv preprint arXiv:2611.30141}, 2026{\natexlab{a}}.
+
+\bibitem[Zhao et~al.(2026{\natexlab{b}})Zhao, Wertheimer, Sharma, Panda, and
+  Liang]{zhao2026ephemeral}
+Xinyu Zhao, Davis Wertheimer, Ashutosh Sharma, Rameswar Panda, and Paul~Pu
+  Liang.
+\newblock The ephemeral cost of switching optimizers across {LLM} training
+  stages.
+\newblock \emph{arXiv preprint arXiv:2610.22650}, 2026{\natexlab{b}}.
+
+\end{thebibliography}

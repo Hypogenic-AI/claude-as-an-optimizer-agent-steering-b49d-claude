@@ -1,0 +1,6 @@
+\section{Conclusion}
+\label{sec:conclusion}
+
+We tested whether \claude, acting inside the training loop with a rich action space, charged probes and checkpoint access, can beat tuned static optimizers at equal compute. From a realistic transferred start, it does. On \cifar it gains $+0.40$\pp test accuracy over the best tuned optimizer and $+0.48$\pp over its frozen twin on 10/10 seeds. Frozen and unchanged, the same agent transfers to \cifarh and \svhn and ties on two LLM fine-tuning tasks. Nine pre-registered harness versions show that the gain comes from turning trustworthy offline evidence into one early compound action. A scripted rule given the same evidence nearly matches the agent. When given an exact branch-race tool, the agent declined it in every \cifar run for reasons that our cost measurements support.
+
+Three directions follow. First, withholding the pilot table, or showing a coarse one, would test whether the agent can generate evidence on slow levers itself within the budget. Second, a scripted ``race and adopt the winner'' policy would measure the value of the tool independently of the agent's willingness to use it. Third, larger models, longer runs and less stable regimes, together with matched augmentation sweeps for the static baselines and more SFT seeds, would show whether in-run steering adds value beyond executing tuning evidence.

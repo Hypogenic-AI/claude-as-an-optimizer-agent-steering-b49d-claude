@@ -1,0 +1,114 @@
+\section{Method}
+\label{sec:method}
+
+\subsection{Problem formulation}
+A training run has a budget of $B$ training examples, each a forward and backward pass. A \emph{controller} $\pi$ observes the run at decision points $t_1<\dots<t_K$ and at the end, and at each point returns an action that changes the configuration of the next segment. A static recipe is the controller that always returns ``continue''. Let $\mathrm{acc}(\pi, s)$ be the held-out accuracy of the model that $\pi$ finally returns on seed $s$. We compare controllers by the paired difference
+\begin{equation}
+\Delta(\pi,\pi') = \frac{1}{n}\sum_{s=1}^{n} \big[\mathrm{acc}(\pi,s)-\mathrm{acc}(\pi',s)\big],
+\label{eq:delta}
+\end{equation}
+under the constraint that every example processed on behalf of $\pi$ counts against $B$. This includes main-line training, look-ahead probes, discarded race branches and BatchNorm (BN) recomputation. Validation evaluation is free for all arms. Within a seed, all arms share the initialisation, data order and augmentation stream.
+
+\subsection{The steering harness}
+\para{Decision cadence.}
+Decisions happen at 5, 15, 30, 45, 60, 75 and 90\% of the budget plus a final model-selection decision, so each run has eight logged decisions. A checkpoint (weights, optimizer state, validation scores) is saved at every decision point.
+
+\para{Information.}
+At each decision, \claude receives a text report with:
+\begin{itemize}[leftmargin=*,itemsep=0pt,topsep=0pt]
+    \item compute used and remaining, the current optimizer, LR, weight decay (WD), schedule, regularisation and averaging status;
+    \item a per-epoch curve of train/val loss and accuracy, LR and gradient norm;
+    \item a free generalisation-gap readout (accuracy and loss on a fixed 5k training subset next to validation);
+    \item per-layer weight norm, relative update and gradient norm;
+    \item a checkpoint table with validation scores;
+    \item the tuned static table (best LR and validation accuracy per optimizer family at this budget) and a one-line provenance of the current recipe;
+    \item an offline regularisation pilot table (from v7 on; \secref{sec:versions});
+    \item a decision memory: its previous actions, rationales and probes, and the validation change since each.
+\end{itemize}
+The prompt states that ``continue'' at every decision reproduces the baseline, asks for a hypothesis before testing it, warns about short-horizon bias in short probes, and says that ``continue'' is right when the evidence does not favour a change. It never recommends a specific action.
+
+\para{Actions.}
+The agent returns one JSON action per decision. The options are \texttt{continue}; \texttt{set\_lr} (an absolute LR, or a rescale of the remaining planned schedule via \texttt{base\_lr}/\texttt{lr\_scale}); \texttt{set\_wd}; \texttt{set\_schedule} (shape, early end); \texttt{switch\_optimizer} among AdamW, SGD-momentum, Lion and Muon (fresh state with a 10-step ramp); \texttt{rollback} and \texttt{branch} to a checkpoint; \texttt{average} of checkpoints with BN recomputation; \texttt{set\_averaging} (an EMA or SWA shadow that never touches the main line); \texttt{set\_regularization} (cutout~\citep{devries2017cutout} of 0--16 px, label smoothing~\citep{szegedy2016rethinking} of 0--0.3); \texttt{adopt\_race}; and \texttt{stop}. From v8 on, one action may carry several fields (\eg a regulariser together with \texttt{base\_lr} and \texttt{wd}). The final decision returns the current model, a checkpoint, a checkpoint average or the running average, the last with averaged or recomputed BN statistics.
+
+\para{Tools.}
+Before acting, the agent may request up to three probes. A second \claude call then receives their results. The probes are: a look-ahead of at most 40 steps with any optimizer, LR, WD or regularisation, from the current state or a checkpoint; \texttt{average\_eval} for a checkpoint average; and \texttt{averaging\_eval} for the running average with recomputed BN. From v9 on, the agent may also request a \emph{paired branch race} at the 15--75\% decisions. A race forks the full trainer state into one or two candidates (\texttt{continue} or an LR/WD/regularisation action), and the forks see byte-identical batches. Each fork trains for $H\in\{1,2,3\}$ epochs. The agent then either adopts one branch, whose epochs count as main-line progress, or discards all of them. Discarded compute is charged and capped at 10\% of the budget, with at most two races per run. The remaining LR schedule is compressed so that it still reaches zero exactly at the budget.
+
+\Algref{alg:loop} summarises one run.
+
+\begin{algorithm}[t]
+\caption{One steered training run}
+\label{alg:loop}
+\begin{algorithmic}[1]
+\State Initialise trainer $T$ with start recipe $r_0$; budget $B$; decision fractions $F=\{.05,.15,.30,.45,.60,.75,.90\}$
+\For{$f \in F$}
+    \State Train $T$ until compute $= f\cdot B$ \Comment{probes may have consumed budget}
+    \State Save checkpoint; build report $R$ (curves, gap, layers, ckpts, tables, memory)
+    \State $(\text{probes}, a) \gets \claude(R)$ \Comment{call 1}
+    \If{probes requested}
+        \State Run probes on copies of $T$; charge their compute to $B$
+        \State $a \gets \claude(R, \text{probe results})$ \Comment{call 2}
+    \EndIf
+    \State Apply $a$ to $T$ (invalid output $\Rightarrow$ continue)
+\EndFor
+\State Train to $B$; final decision $\gets \claude(R_{\text{final}})$; return selected model
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Arms}
+Each paired seed runs the following arms:
+\begin{itemize}[leftmargin=*,itemsep=0pt,topsep=0pt]
+    \item \agent: the full agent described above.
+    \item \frozen: the same harness and start, always ``continue'' and final ``current''. It is bit-identical to the static recipe it starts from.
+    \item Static AdamW, SGD-Nesterov (momentum 0.9), Lion and Muon: each tuned at the full budget (\tabref{tab:tuning}). The best of the four on the test set is the ``best static'' oracle. On every task it coincides with the arm chosen by validation.
+    \item Rule-based: roll back if validation drops more than 1\pp below the best checkpoint, halve the LR on a validation-loss plateau, and finalise on the best-validation checkpoint.
+    \item Random: uniform random actions from the same space, using tuned LRs for switches.
+    \item Diagnostics (unscored): \claude without checkpoint access; best-validation checkpoint selection; and scripted controls that apply a fixed rule using the same evidence \claude sees. The main control is \scripted, which applies the pilot argmax plus the full-budget LR in one action at 5\% and finalises on ``current''.
+\end{itemize}
+
+\para{Start recipe.}
+In v1--v4 every controller arm starts from the recipe tuned at the run's own budget, so \frozen equals the best static arm by construction. From v5 on, controller arms start from a \emph{transferred} recipe: AdamW at the LR that was best at half the budget (4e-3 on \cifar), reused unchanged. The report states this provenance neutrally. This start is common in practice, when a recipe is carried over to a longer run without re-tuning. The static arms remain tuned at the full budget, so $\Delta(\agent, \text{best static})$ is always measured against the strongest tuned baseline.
+
+\begin{table}[t]
+\centering
+\small
+\caption{\cifar static tuning at the 30-epoch budget (tuning seed 1000, validation, 4-view TTA). Grids are extended once at an edge optimum. The transferred start (AdamW 4e-3, best at 15 epochs) is 0.10\pp below the 30-epoch AdamW optimum on the tuning seed.}
+\label{tab:tuning}
+\begin{tabular}{@{}lllc@{}}
+\toprule
+\textbf{Family} & \textbf{LR grid} & \textbf{Selected} & \textbf{Val.\ acc} \\
+\midrule
+AdamW ($\beta$=0.9, 0.99; wd 0.05) & 1e-3 \dots 1.6e-2 & 8e-3 & {\bf 93.18} \\
+Muon (conv filters; AdamW elsewhere) & 0.05 \dots 0.8 & 0.4 & 93.12 \\
+SGD-Nesterov (m=0.9; wd 5e-4) & 0.05 \dots 0.4 & 0.2 & 92.92 \\
+Lion ($\beta$=0.9, 0.99; wd 0.5) & 1e-4 \dots 8e-4 & 4e-4 & 91.28 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Tasks}
+\para{Main study: \cifar.}
+We use an airbench94-style CNN with about 2M parameters~\citep{jordan2024airbench}: patch whitening, three conv groups (64/256/256) with BN and GELU, and fp32 weights with bf16 autocast. The data is \cifar~\citep{krizhevsky2009cifar}, with a fixed split of 45k training and 5k validation images carved from the training set. Augmentation is flips and 2-px translations, label smoothing is 0.2, and the batch size is 500. Evaluation uses 4-view test-time augmentation. The budget is 30 epochs, \ie 1.35M examples, with 0.5-epoch warmup and linear decay to zero. All agent decisions, tuning and pilots use validation data only. Test accuracy is computed once per finished run by an independent scorer.
+
+\para{Generalisation study.}
+We freeze the final (v9) agent and run it unchanged on four new tasks (\tabref{tab:tasks}). Only the task adapter and the factual strings in the prompt change, and every substitution is asserted verbatim. The protocol is the same as for \cifar. The static families are swept at the full budget. The transferred start is AdamW at the LR that was best at half the budget. The pilot uses three tuning seeds and is applied as one compound action at 5\%. \gsm~\citep{cobbe2021gsm8k} turned out to barely improve with fine-tuning: the untouched \qwen base model~\citep{qwen2025qwen25} already scores 34.1\% test exact match (EM). We therefore added a 4-digit $\times$ 4-digit multiplication task with a place-value scratchpad (\mult), where fine-tuning moves EM from 0.4\% to about 89\%.
+
+\begin{table}[t]
+\centering
+\caption{Tasks. Budgets are in training examples (sequences for SFT). ``Start $\rightarrow$ opt.'' is the transferred AdamW LR (best at half budget) and the full-budget AdamW optimum.}
+\label{tab:tasks}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llllll@{}}
+\toprule
+\textbf{Task} & \textbf{Train / val / test} & \textbf{Model} & \textbf{Budget} & \textbf{Start $\rightarrow$ opt.} & \textbf{Seeds} \\
+\midrule
+\cifar (main) & 45k / 5k / 10k & airbench CNN & 1.35M (30 ep) & 4e-3 $\rightarrow$ 8e-3 & 10 \\
+\cifarh & 45k / 5k / 10k & same CNN, 100-way head & 1.35M (30 ep) & 2e-3 $\rightarrow$ 4e-3 & 10 \\
+\svhn~\citep{netzer2011svhn} & 68k / 5k / 26k; no flips & same CNN & 1.36M (20 ep) & 2e-3 $\rightarrow$ 8e-3 & 10 \\
+\gsm SFT & 6,973 / 500 / 1,319 & \qwen base, full FT & 21,120 ($\sim$3 passes) & 1e-5 $\rightarrow$ 2e-5 & 5 \\
+\mult SFT & 20k / 500 / 1,000 (synthetic) & \qwen base, full FT & 21,120 ($\sim$1 pass) & 8e-5 $\rightarrow$ 8e-5 & 5 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection{Statistics and implementation}
+We report per-seed paired differences (\eqref{eq:delta}) in percentage points (pp), with t-based 95\% confidence intervals and win/tie/loss counts (W/T/L). Vision tasks use 10 seeds and SFT tasks use 5. The agent is \texttt{claude -p --output-format json --model claude-opus-5-5} with stateless calls and a 240\,s timeout. It is called from Slurm compute nodes in an empty directory. Every prompt, response, action, latency and token count is logged. Vision runs use one A100 per seed, and all arms of a seed run in the same job. One 30-epoch \cifar run takes about 1.8 minutes. SFT runs use A100, H100 or H200 GPUs.

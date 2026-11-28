@@ -1,0 +1,166 @@
+\section{Results}
+\label{sec:results}
+
+We first report the final agent on \cifar (\secref{sec:main}). We then decompose its gain across harness versions (\secref{sec:versions}), examine the race tool it declined (\secref{sec:race}), revisit tuned and untuned starts (\secref{sec:starts}), and test the frozen agent on new tasks (\secref{sec:gen}). Test numbers come from the independent scorer. Numbers labelled ``val'' are on the 5k validation split that the agent and all controllers saw.
+
+\subsection{Main result: the steered run beats every tuned static optimizer on \cifar}
+\label{sec:main}
+
+\Tabref{tab:main} shows the final (v9) agent against all arms. The agent reaches 94.09\% test accuracy. That is $+0.48$\pp [+0.36, +0.61] above its frozen twin and $+0.40$\pp [+0.25, +0.55] above the best static optimizer (AdamW 8e-3), with wins on 10/10 seeds in both comparisons ($p<0.001$). It also beats the rule-based controller by $+0.49$\pp (10/0/0). The frozen twin is itself $-0.09$\pp [$-0.24$, +0.06] below the best static arm, so the transferred start was only mildly mis-tuned. The agent recovers that gap and adds about 0.4\pp on top of it.
+
+\begin{table}[t]
+\centering
+\caption{\cifar main results (v9, 10 paired seeds, 1.35M examples per run). $\Delta$ is \agent minus the arm on test, with 95\% CI and W/T/L. Validation means are those seen during the run. Diagnostics are unscored and have no test score. $^\dagger$Only 3 random-controller runs were scored on test.}
+\label{tab:main}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Arm} & \textbf{Test acc (\%)} & \textbf{$\Delta$ test, pp [95\% CI] (W/T/L)} & \textbf{Val acc (\%)} \\
+\midrule
+\agent (v9) & {\bf 94.09} & -- & {\bf 93.86} \\
+\frozen (transferred AdamW 4e-3) & 93.61 & +0.48 [+0.36, +0.61] (10/0/0) & 93.23 \\
+Static AdamW (8e-3, best static) & 93.70 & +0.40 [+0.25, +0.55] (10/0/0) & 93.17 \\
+Static Muon (0.4) & 93.45 & -- & 92.97 \\
+Static SGD-Nesterov (0.2) & 93.38 & -- & 92.89 \\
+Static Lion (4e-4) & 91.34 & -- & 91.13 \\
+Rule-based & 93.60 & +0.49 [+0.31, +0.67] (10/0/0) & 93.26 \\
+Random controller & 81.65$^\dagger$ & -- & 87.75 \\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Unscored diagnostics (validation only)}} \\
+\claude, no checkpoint access & -- & -- & 93.85 \\
+Best-val checkpoint & -- & -- & 93.26 \\
+\scripted (pilot argmax + LR at 5\%) & -- & val: +0.03 [$-$0.01, +0.06] (3/7/0) & 93.84 \\
+\scripted + 90k discarded at 15\% & -- & -- & 93.78 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\para{What did the agent do?}
+The behaviour was the same in all 10 seeds. At the first (5\%) decision, \claude applied one compound action, \texttt{\{set\_regularization, cutout 16, label\_smoothing 0.2, base\_lr 0.008\}}. That action is the argmax of the regularisation pilot together with the full-budget LR from the tuning table. It then turned on an EMA (decay 0.99--0.995) and returned the EMA as its final model in 5/10 seeds. It requested no probes in any of its 80 decisions, and 31\% of its decisions were non-default. Its rationale in seed 0 reads: ``the best row is cutout 16 with label smoothing 0.2 and wd 0.05 (0.9392 $\pm$ 0.0011 \dots) \dots waiting until the 15\% decision is worse (0.9358 vs 0.9385)''. Each run used about 254k tokens, mostly cache reads, and 60\,s of total \claude latency. The variant without checkpoint access behaved identically (93.85\% val), because none of the useful actions needs a checkpoint.
+
+\subsection{Where does the gain come from? A version-by-version ablation}
+\label{sec:versions}
+
+Each harness version changed one axis and was pre-registered before any of its results. \Tabref{tab:versions} and \figref{fig:versions} trace the agent's validation gain over its frozen twin. For each version we also show the best scripted rule that uses the same evidence.
+
+\begin{table}[t]
+\centering
+\caption{Harness versions on \cifar (validation, 10 paired seeds). ``ND'' is the fraction of non-default decisions. The last column compares the agent with a scripted rule built from the same evidence: table LR at 5\% (v6), table LR plus cutout 8 at 5\% (v7), and pilot argmax plus LR at 5\% (v8, v9). v4, which used a tuned 30-epoch start and 6-view TTA, was rejected and is omitted.}
+\label{tab:versions}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lllccc@{}}
+\toprule
+\textbf{Ver.} & \textbf{Start} & \textbf{Change (axis)} & \textbf{ND} & \textbf{Agent $-$ \frozen} & \textbf{Agent $-$ scripted rule} \\
+\midrule
+v1 & tuned (15 ep) & base harness, 4 decisions & 0.00 & 0.00 & -- \\
+v2 & tuned (15 ep) & ``continue = baseline'' framing, 6 decisions (info) & 0.00 & 0.00 & -- \\
+v3 & tuned (15 ep) & in-run EMA/SWA + free readout (action) & 0.27 & +0.03 [$-$0.02, +0.07] & $-$0.01 vs best averaging rule \\
+\midrule
+v5 & transferred (30 ep) & provenance line, 5\% decision (info) & 0.31 & +0.14 [+0.02, +0.27] & -- \\
+v6 & transferred & cutout/label smoothing action + gap readout (action, info) & 0.38 & +0.20 [+0.04, +0.35] & +0.08 [$-$0.02, +0.19] \\
+v7 & transferred & 1-seed regularisation pilot table (info) & 0.54 & +0.51 [+0.33, +0.70] & +0.09 [$-$0.11, +0.28] \\
+v8 & transferred & 3-seed pilot with combinations; compound actions (info, action) & 0.31 & {\bf +0.63} [+0.48, +0.78] & +0.03 [$-$0.01, +0.07] \\
+v9 & transferred & paired multi-epoch branch race (tool) & 0.31 & {\bf +0.63} [+0.48, +0.78] & +0.03 [$-$0.01, +0.06] \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.8\linewidth]{figures/version_progression.pdf}
+\caption{Validation gain of the agent over its frozen twin across harness versions (\cifar, transferred start, 10 seeds, 95\% CI). Light bars show a scripted rule that applies the same evidence without an LLM: the table LR (v5, v6), the table LR plus cutout 8 (v7), and the pilot argmax plus the table LR (v8, v9). The agent's gain tracks the quality of the evidence it is given. From v7 on, the scripted rule recovers almost all of it.}
+\label{fig:versions}
+\end{figure}
+
+\para{{\bf Tuned start: the agent was inert for good reasons.}}
+In v1 and v2, starting from a recipe tuned at the run's own budget, \claude chose ``continue'' at every decision (70/70 in v2). Its stated reason was that no available lever was low-risk and checkable from evidence. In v3 we added one such lever, a free shadow EMA/SWA with a free validation readout. \claude adopted it in 10/10 seeds and returned the EMA in 9/10. The lever, however, is worth little on a decay-to-zero schedule. The best fixed averaging rule gains $+0.04$\pp, long-horizon averaging loses up to $-1.25$\pp, and \claude's choices landed at $+0.03$\pp (appendix~\ref{app:averaging}).
+
+\para{{\bf Transferred start: information drives the gain.}}
+With the provenance line and a decision at 5\% (v5), \claude rescaled the LR to the table optimum (\texttt{base\_lr 0.008}) at the first decision in 10/10 seeds. It did so without probing, explaining that a $\le$40-step probe would be biased toward the lower LR. That gave $+0.14$\pp. In v6 we added a regularisation lever. The lever is real: the scripted rule ``LR repair + cutout 8 from 5\%'' gains $+0.31$\pp over the LR repair alone (9/10 seeds). \claude, however, used cutout in only 3/10 seeds, late (45--60\%), and finished $-0.23$\pp [$-0.43$, $-0.04$] below that rule. Its rationale was that the +4--7\pp train--val gap was ``normal for this stage'' and that short probes cannot measure regularisation. In v7, a one-seed offline pilot table of regularisation settings was the only change. \claude then enabled cutout at the first free decision in 10/10 seeds and closed the gap to the scripted rule ($+0.09$\pp, n.s.). In v8 the pilot was made reliable (three seeds, combinations) and compound actions were documented. \claude then applied the pilot argmax together with the LR repair at 5\% in 10/10 seeds, reaching $+0.63$\pp.
+
+\para{{\bf Decomposition.}}
+For v8 the gain over \frozen splits as follows: LR repair $+0.11$, cutout 8 from 5\% $+0.31$, pilot argmax instead of cutout 8 $+0.18$, and \claude's own residual $+0.03$. The residual comes from the EMA final in 5 seeds and is selected on validation, so it is biased upward. The main line of the agent equals \scripted in every seed. The agent's contribution is to read the evidence correctly, trust it in proportion to its reliability (cutout 8 from a noisy one-seed pilot, the argmax from a three-seed pilot), and act at the earliest opportunity. It does not discover the lever by itself.
+
+\subsection{Given an exact exploration tool, the agent declines it}
+\label{sec:race}
+
+v9 added a charged, paired multi-epoch branch race. We verified that it is exact. Both branches see identical batches. Adopting a branch yields the same weights, optimizer state and EMA shadow as applying that candidate on the main line, and the compressed schedule reaches zero at exactly 1.35M examples (max error $10^{-18}$). Without a race, the harness is bit-identical to v8 for all 100 non-\claude values.
+
+\claude never raced in 30 runs across three \claude arms, and it requested no probes of any kind. This was not an oversight. In 50/50 \agent decisions where a race was available, its rationale explicitly considered the race and declined it. Typical reasons were: ``A race would cost compute to test effects the pilot already measured''; ``these effects build up over many epochs, and 1--3 epochs would mostly measure short-horizon noise''; and ``the pilot rows are all within noise of each other, so \dots a race isn't worth its compute''. Its score was unchanged from v8 (paired v9 $-$ v8: $-0.002$\pp, 9 ties).
+
+{\bf Was the refusal justified?} The diagnostic ``\scripted + 90k discarded at 15\%'' pays the cost of a two-epoch race that ends up adopting ``continue'', but gains no information from it. It loses $-0.05$\pp [$-0.23$, +0.12] (3/0/7) against \scripted. The pilot's top four rows lie within 0.1\pp of each other, and the top three within 0.03\pp. So the information a race could add is no larger than its cost, and \claude's refusal is consistent with this trade-off, although it never measured it. All three of the v9 pre-registered predictions about using the race failed: races in $\ge$6/10 seeds, a gain over \scripted of +0.05 to +0.15\pp, and a non-default fraction $\ge$0.4. We report this as the pre-registered negative outcome.
+
+\subsection{Untuned starts: repair works, but short probes can mislead}
+\label{sec:starts}
+
+Before the transferred-start design, we tested two clearly mis-specified starts with the v2 harness at the 15-epoch budget, using 5 seeds each (validation). From a textbook AdamW LR of 1e-3 (4$\times$ below the tuned LR), \claude raised the LR to 2e-3--4e-3 at the first or second decision in 5/5 seeds. It gained $+0.98$\pp [+0.55, +1.40] over its frozen twin, which brings it to the level of the tuned static arms ($+0.02$\pp vs.\ AdamW). From SGD at LR 0.02 (10$\times$ too low), a v1 agent switched to Muon without probing and gained $+3.52$\pp. The v2 agent, prompted to test hypotheses, instead ran $\le$40-step probes. These showed the fresh-state transient after a switch (validation 0.78 $\rightarrow$ 0.30) rather than its full-horizon benefit. The agent rejected the switch, spent about 25\% of each run's budget on probes, and gained only $+0.37$\pp (n.s.). More probing is therefore not automatically better: what a probe measures depends on its horizon and warmup.
+
+\subsection{Generalisation: the frozen agent on four new tasks}
+\label{sec:gen}
+
+\Tabref{tab:gen} and \figref{fig:gen} report test scores for the frozen v9 agent on \cifarh, \svhn and two \qwen SFT tasks. \Tabref{tab:behaviour} summarises what the agent did on each task.
+
+\begin{table}[t]
+\centering
+\caption{Generalisation study, test scores (mean $\pm$ sd; vision $n$=10, SFT $n$=5). The agent is the v9 agent, frozen. Best scored arm per task in {\bf bold}. \cifar sd values were not recorded by the scorer summary. SGD and Muon were not run for SFT.}
+\label{tab:gen}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{Arm} & \textbf{\cifar acc} & \textbf{\cifarh acc} & \textbf{\svhn acc} & \textbf{\gsm EM} & \textbf{\mult EM} \\
+\midrule
+\agent & {\bf 94.09} & {\bf 73.58} $\pm$ 0.41 & {\bf 97.44} $\pm$ 0.06 & 35.41 $\pm$ 1.09 & 88.84 $\pm$ 0.82 \\
+\frozen & 93.61 & 71.86 $\pm$ 0.26 & 97.06 $\pm$ 0.04 & 33.84 $\pm$ 0.78 & 88.86 $\pm$ 1.30 \\
+Static AdamW & 93.70 & 72.25 $\pm$ 0.36 & 97.13 $\pm$ 0.07 & 34.83 $\pm$ 0.47 & {\bf 88.90} $\pm$ 1.24 \\
+Static SGD-momentum & 93.38 & 73.55 $\pm$ 0.43 & 96.95 $\pm$ 0.08 & -- & -- \\
+Static Lion & 91.34 & 66.77 $\pm$ 0.30 & 96.49 $\pm$ 0.10 & {\bf 35.44} $\pm$ 0.51 & 86.04 $\pm$ 0.75 \\
+Static Muon & 93.45 & 72.02 $\pm$ 0.15 & 97.10 $\pm$ 0.08 & -- & -- \\
+Rule-based & 93.60 & 71.86 $\pm$ 0.27 & 97.03 $\pm$ 0.04 & 35.41 $\pm$ 0.76 & 88.86 $\pm$ 1.00 \\
+Random controller & 81.65 ($n$=3) & 61.27 $\pm$ 15.85 & 96.07 $\pm$ 1.64 & 34.03 $\pm$ 1.40 & 49.78 $\pm$ 43.42 \\
+\midrule
+\scripted (diagnostic) & -- & 73.52 $\pm$ 0.32 & 97.44 $\pm$ 0.06 & 35.06 $\pm$ 1.05 & 89.10 $\pm$ 0.85 \\
+Untouched base model & -- & -- & -- & 34.12 & 0.40 \\
+\midrule
+\multicolumn{6}{@{}l}{\emph{Paired gains of \agent, pp [95\% CI] (W/T/L)}} \\
+vs.\ best static & +0.40 [+0.25, +0.55] (10/0/0) & +0.03 [$-$0.36, +0.42] (7/0/3) & +0.31 [+0.24, +0.38] (10/0/0) & $-$0.03 [$-$1.33, +1.26] (2/0/3) & $-$0.06 [$-$1.91, +1.79] (3/1/1) \\
+vs.\ \frozen & +0.48 [+0.36, +0.61] (10/0/0) & +1.73 [+1.45, +2.00] (10/0/0) & +0.38 [+0.34, +0.43] (10/0/0) & +1.56 [+0.00, +3.12] (4/0/1) & $-$0.02 [$-$1.80, +1.76] (3/1/1) \\
+vs.\ \scripted & val: +0.03 & +0.07 [$-$0.02, +0.15] & +0.01 [$-$0.01, +0.02] & +0.35 [$-$0.45, +1.15] & $-$0.26 [$-$1.97, +1.45] \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/generalization_gains.png}
+\caption{Paired test gains of the frozen v9 agent over its frozen twin ({\em left}) and over the best tuned static optimizer ({\em right}). Grey dots are seeds, and large dots with bars are means with 95\% CIs. Gains over the frozen twin are robust on all three vision tasks. Against the best static optimizer the agent wins on \cifar and \svhn, ties on \cifarh, and ties within wide intervals on both SFT tasks.}
+\label{fig:gen}
+\end{figure}
+
+\para{{\bf Vision: the same policy transfers.}}
+On \cifarh and \svhn, \claude applied the pilot argmax plus the full-budget AdamW LR as one compound action at 5\% in 10/10 seeds. On \cifarh that was cutout 16, label smoothing 0, wd 0.2 and LR 4e-3; on \svhn it was cutout 16, label smoothing 0.2 and LR 8e-3. It then turned on an EMA and never probed or raced (0 of 100 available race decisions). The gain over \frozen is $+1.73$\pp on \cifarh and $+0.38$\pp on \svhn, with 10/10 wins on both. On \svhn the agent also beats every static optimizer ($+0.31$\pp, 10/10). On \cifarh it only ties the best static arm ($+0.03$\pp). There, a well-tuned SGD-momentum without cutout already reaches what AdamW with cutout 16 and wd 0.2 reaches, while \frozen sits $-1.70$\pp below it. As on \cifar, \scripted does almost the same: the agent's margin over it is $+0.07$ and $+0.01$\pp.
+
+\para{{\bf SFT: ties, and different behaviour.}}
+On \gsm, the agent switched to Lion at the tuned-table LR (2.5e-7) at the first decision in 5/5 seeds. Its reason was that ``the tuned static table suggests Lion beats AdamW at this budget (0.488 vs 0.450) \dots the regularisation pilot shows no effect above seed noise''. \gsm is the only task where it used evaluation tools: 18 \texttt{average\_eval} probes, followed by 4 mid-run checkpoint averages, when it noted that ``val loss has crept up \dots the main line is starting to overfit''. The result equals static Lion ($-0.03$\pp). Because the base model already scores 34.1\%, an LR of 2.5e-7 amounts to almost no training. The static sweep's own answer to ``SFT barely helps'' was to train very little, and the agent copied that answer.
+
+On \mult the transferred LR already equals the tuned LR, so there was nothing to repair. \claude judged every pilot row to be within noise and left the recipe unchanged. Its one experiment came after a loss spike at epoch 8, when validation EM dropped from 0.51 to 0.20. It ran a two-epoch race between ``continue'' and LR $\times$0.75. The LR cut had lower loss but lower accuracy (0.50 vs.\ 0.53), so it kept ``continue'', at a cost of 1,408 examples. The final score ties \frozen and the statics. With 5 seeds, the SFT intervals span $\pm$1.3--1.9\pp, so effects smaller than about 1.5\pp cannot be detected there.
+
+\begin{table}[t]
+\centering
+\caption{Agent behaviour per task (all decisions including the final one). ``Races'' gives the decisions where a race was available, races run, and races adopted. Tokens are mostly cache reads of a 15--25k-token prompt. No call failed or returned an empty response.}
+\label{tab:behaviour}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lcllccc@{}}
+\toprule
+\textbf{Task} & \textbf{ND} & \textbf{Actions (counts)} & \textbf{Probes} & \textbf{Races} & \textbf{Tokens/run} & \textbf{\claude s/run} \\
+\midrule
+\cifar & 0.31 & set\_reg 10, set\_avg 10, final avg 5, continue 55 & none & 50 / 0 / 0 & 254k & 60 \\
+\cifarh & 0.31 & set\_reg 10, set\_avg 9, final avg 6, continue 55 & none & 50 / 0 / 0 & 255k & 70 \\
+\svhn & 0.34 & set\_reg 10, set\_avg 10, final avg 7, continue 53 & none & 50 / 0 / 0 & 249k & 66 \\
+\gsm & 0.43 & switch\_opt 5, set\_avg 5, average 7, continue 23 & avg\_eval 18, averaging\_eval 2, look-ahead 2 & 25 / 0 / 0 & 312k & 88 \\
+\mult & 0.25 & set\_avg 5, final avg 4, adopt\_race 1, continue 30 & race 1 & 25 / 1 / 1 & 261k & 71 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\para{{\bf Pre-registered predictions.}}
+Several predictions held. The compound pilot action at 5\% appeared in $\ge$8/10 seeds on \cifarh and \svhn (10/10). The non-default fraction stayed in 0.25--0.4 except on \gsm (0.43). The \cifarh gain over \frozen had a CI excluding zero. The agent stayed close to \scripted, and probes and races were used at fewer than 10\% of decisions on every task. Some predictions were exceeded or wrong. On \svhn the gain over \frozen exceeded the predicted 0 to +0.3\pp ($+0.38$), and the predicted tie with the best static arm was a win instead. The \gsm gain over \frozen was borderline ($+1.56$, CI touching zero). The prediction that SFT would clearly improve over the base model failed for \gsm, which is why we added \mult.
