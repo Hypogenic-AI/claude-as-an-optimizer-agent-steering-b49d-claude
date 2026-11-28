@@ -3,7 +3,7 @@
  "seed": 8,
  "checkpoint": "results/ckpt/claude_agent_seed8.pt",
  "compute_used": 1350000,
- "val_acc": 0.939799964427948,
+ "val_acc": 0.9395999908447266,
  "history": [
   {
    "compute": 45000,
@@ -535,14 +535,14 @@
   },
   {
    "compute": 607500,
-   "type": "continue"
-  },
-  {
-   "compute": 810000,
    "type": "set_averaging",
    "mode": "ema",
    "every": 1,
-   "decay": 0.995
+   "decay": 0.99
+  },
+  {
+   "compute": 810000,
+   "type": "continue"
   },
   {
    "compute": 1012500,
@@ -553,6 +553,8 @@
    "type": "continue"
   }
  ],
- "created": 1795824257.442107,
+ "created": 1795830520.3962567,
+ "races": [],
+ "race_discarded": 0,
  "decision_log": "results/agent_logs/claude_agent_seed8.jsonl"
 }

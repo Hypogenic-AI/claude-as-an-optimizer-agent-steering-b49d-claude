@@ -1,0 +1,162 @@
+{
+ "n_rows": 8,
+ "decision_indices": [
+  0,
+  1,
+  2,
+  3,
+  4,
+  5,
+  6,
+  7
+ ],
+ "actions": [
+  {
+   "type": "set_regularization",
+   "cutout": 16,
+   "label_smoothing": 0.2,
+   "base_lr": 0.008,
+   "lr_now": 0.007728813559322034,
+   "wd": 0.05
+  },
+  {
+   "type": "continue"
+  },
+  {
+   "type": "continue"
+  },
+  {
+   "type": "set_averaging",
+   "mode": "ema",
+   "every": 1,
+   "decay": 0.99
+  },
+  {
+   "type": "continue"
+  },
+  {
+   "type": "continue"
+  },
+  {
+   "type": "continue"
+  },
+  {
+   "type": "continue",
+   "final": "current"
+  }
+ ],
+ "nondefault": [
+  true,
+  false,
+  false,
+  true,
+  false,
+  false,
+  false,
+  false
+ ],
+ "race_doc_in_prompt": true,
+ "pilot_v2_in_prompt": true,
+ "parsed": [
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true
+ ],
+ "probes": [
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  []
+ ],
+ "probe_compute": [
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0
+ ],
+ "races": [],
+ "race_discarded": 0,
+ "tokens": [
+  28571,
+  29335,
+  30196,
+  31276,
+  32330,
+  33197,
+  34433,
+  40068
+ ],
+ "latency_s": [
+  6.85,
+  6.17,
+  6.93,
+  10.4,
+  7.55,
+  5.86,
+  9.52,
+  12.32
+ ],
+ "compute_used": 1350000,
+ "val_acc": 0.9389999508857727,
+ "events": [
+  {
+   "compute": 67500,
+   "type": "set_regularization",
+   "cutout": 16,
+   "label_smoothing": 0.2,
+   "base_lr": 0.008,
+   "lr_now": 0.007728813559322034,
+   "wd": 0.05
+  },
+  {
+   "compute": 202500,
+   "type": "continue"
+  },
+  {
+   "compute": 405000,
+   "type": "continue"
+  },
+  {
+   "compute": 607500,
+   "type": "set_averaging",
+   "mode": "ema",
+   "every": 1,
+   "decay": 0.99
+  },
+  {
+   "compute": 810000,
+   "type": "continue"
+  },
+  {
+   "compute": 1012500,
+   "type": "continue"
+  },
+  {
+   "compute": 1215000,
+   "type": "continue"
+  }
+ ],
+ "reasons": [
+  "The offline pilot was run from exactly this point: 3 seeds, one compound action at the 5% decision. In it, raising the peak LR to the tuned AdamW value of 0.008 (the current plan uses 0.004) and adding cutout reliably beat the no-cutout rows. The best row was cutout 16 with label smoothing 0.2: 0.9392 \u00b1 0.0011, against 0.9341 for label smoothing alone. Cutout 16 with label smoothing off and wd 0.1 or 0.2 scored about the same (0.9389\u20130.9391), so those rows are within noise of each other. Applying the setting later (the \"from 15%\" row) did worse, so it should go in now. A short look-ahead ca...",
+  "I'm continuing without changes. At 5% I applied the pilot's best row: AdamW with peak LR 0.008, cutout 16, label smoothing 0.2 and wd 0.05, which averaged 0.9392 \u00b1 0.0011 over 3 seeds. The other rows nearby, such as wd 0.1 or 0.2 without label smoothing, come within about 0.0003 of it, well inside the seed noise. A 1\u20133 epoch race can't detect regularisation effects that build up over many epochs, so spending race budget on that comparison now would cost compute without giving a reliable answer. The train\u2013val gap is small (+0.02 accuracy) and training looks healthy, so I see no evidence for ...",
+  "I'm continuing without changes. The main line is running the pilot's best row: AdamW at peak LR 0.008, cutout 16, label smoothing 0.2 and wd 0.05, which scored 0.9392 \u00b1 0.0011 over 3 seeds. Its trajectory looks healthy: validation accuracy rose from 0.810 to 0.879 over the last 4.5 epochs. The gap between training-subset and validation accuracy is only +0.042, so there's no sign of overfitting that would justify more regularization. Every pilot row near this one falls within noise of it, so a 1\u20133 epoch race couldn't tell them apart and would just spend budget. I'll keep the race and probe b...",
+  "I'm keeping the main line unchanged. It's running the pilot's best row (AdamW with peak LR 0.008, cutout 16, label smoothing 0.2, wd 0.05), which scored 0.9392 \u00b1 0.0011 over 3 seeds. Its trajectory looks healthy: validation accuracy has reached 0.902 at 45%, with half the linear decay still ahead. The nearby rows differ by less than the noise, and a 1\u20133 epoch race can't measure regularisation effects, so I'm not spending race compute here. I'm turning on an EMA shadow at decay 0.99, which averages over roughly the last 100 steps. It costs nothing and doesn't change the main line, and the re...",
+  "The main line is on track. It's running the pilot's best recipe (AdamW at peak LR 0.008, cutout 16, label smoothing 0.2, wd 0.05), and validation accuracy is still rising, from 0.910 to 0.916 over the last 4 epochs. The EMA shadow (horizon about 100 steps) is at 0.930, well ahead of the current model's 0.916, which suggests the weights are noisy at this LR. The remaining 40% of the linear decay will reduce that noise anyway. None of the changes I could test now looks likely to clearly beat this. The pilot showed wd and regularisation variants within noise of each other. Changing the LR this...",
+  "I'm continuing without changes. The main line is running the pilot's best row (AdamW at peak LR 0.008, cutout 16, label smoothing 0.2, wd 0.05), and validation accuracy is still rising: 0.9164 at 60% and 0.9280 now. About 7.5 epochs of linear decay remain, and that decay should bring most of the remaining gain. The EMA shadow (0.9342) is a free option I can take as the final model at the last decision. Any other regularisation or weight-decay change this late could not build up a meaningful effect, and the pilot rows are within noise of each other. A race would only spend compute and shorte...",
+  "The EMA shadow, with a horizon of about 100 steps, has scored at or above the current model at every readout since it started at 45%; right now it is at 0.9382 against 0.9366. The last 270 steps run with the LR decaying from 0.0008 to 0. At that point the EMA and the main line will mostly agree, and the EMA should keep a small edge from smoothing out noise. Returning the EMA with its averaged BN statistics is free and needs no budget held back. Recomputing BN would cost 10 main-line steps and gains little when the two models are already this close. A probe can't change the main-line recipe ...",
+  "I'm returning the current model. Its validation accuracy is 0.9390, against 0.9382 for the EMA shadow, and that 0.0008 gap is within noise. At the end of a linear decay to LR 0, the main-line weights have already settled. A 100-step EMA mostly lags them and adds no real averaging benefit. No compute is left, so the 5,000-example options are unavailable: BN recompute, the averaging_eval probe and checkpoint averaging. Of the two free options, the current model is the slightly better one on validation."
+ ]
+}

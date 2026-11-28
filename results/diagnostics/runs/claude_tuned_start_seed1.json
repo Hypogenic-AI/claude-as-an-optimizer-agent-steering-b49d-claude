@@ -554,7 +554,9 @@
    "type": "continue"
   }
  ],
- "created": 1795822496.7510371,
+ "created": 1795829480.2699316,
+ "races": [],
+ "race_discarded": 0,
  "decision_log": "results/diagnostics/agent_logs/claude_tuned_start_seed1.jsonl",
  "start": {
   "family": "adamw",

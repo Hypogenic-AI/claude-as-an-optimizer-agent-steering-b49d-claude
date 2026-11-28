@@ -5,7 +5,11 @@ training better than tuned static optimizers at equal total compute. It sees cur
 and can switch optimizers, change LR/WD/schedule, roll back or branch, average checkpoints, stop, and run probes.
 Full details are in [REPORT.md](REPORT.md).
 
-## Key findings (5k validation split; test accuracy is measured by the external scorer). This is the v8 run, with all checkpoints regenerated.
+## Key findings (5k validation split; test accuracy is measured by the external scorer). This is the v9 run, with all checkpoints regenerated.
+- **v9 adds one TOOL to v8: a charged, paired, multi-epoch branch race with keep-best adoption** (`{"probe":"race",...}` then `adopt_race`; ≤135k discarded per run; the remaining schedule is compressed so the LR still ends at 0 at the budget). With no race the harness is bit-identical to v8 (100/100 non-Claude values match).
+- **Result: pre-registered negative outcome (a).** Claude never raced (0/30 runs). It weighed the race in all 50 available decisions and declined, because the pilot had already settled the open questions within noise. Its runs are otherwise identical to v8: `claude_agent` 93.86 val, +0.63 [0.48, 0.78] vs frozen, +0.70 vs `static_adamw`, +0.03 vs `scripted_pilot_best`. The new cost control `scripted_pilot_best_short` (90k discarded) is −0.05 pp vs `scripted_pilot_best`. See REPORT.md §5.v9.
+
+Previous (v8) findings:
 - **v8 changes two things in v7.**
   - The pilot table becomes a **3-seed pilot covering combinations** (11 configs, mean ± sd).
   - The prompt documents **compound actions**: LR, wd and regularisation in one decision.
@@ -78,6 +82,7 @@ sbatch --chdir=$PWD --qos=protected scripts/slurm/reg_pilot.sbatch  # v7 regular
 sbatch --chdir=$PWD --qos=protected scripts/slurm/smoke_v7.sbatch   # v7 smoke checks (seed 1000) -> results/smoke_v7
 sbatch --chdir=$PWD scripts/slurm/reg_pilot_v2.sbatch    # v8 pilot v2: 11 configs x tuning seeds 1000-1002 (array, val) -> results/tuning/reg_pilot_v2.json
 sbatch --chdir=$PWD --qos=protected scripts/slurm/smoke_v8.sbatch   # v8 smoke checks (seed 1000) -> results/smoke_v8
+sbatch --chdir=$PWD scripts/slurm/smoke_v9.sbatch   # v9 smoke: race tool checks + Claude run (seed 1000) -> results/smoke_v9
 sbatch --chdir=$PWD scripts/slurm/seeds.sbatch           # 10 arms x 10 seeds (+ scripted_table_lr, frozen_cutout_diag, scripted_pilot_best, claude_tuned_start diagnostics) -> results/ckpt, runs, agent_logs, diagnostics
 sbatch --chdir=$PWD scripts/slurm/misspec.sbatch         # D2a SGD lr 0.02 start -> results/misspec
 sbatch --chdir=$PWD scripts/slurm/misspec_adamw_default.sbatch   # D2b -> results/misspec_adamw_default

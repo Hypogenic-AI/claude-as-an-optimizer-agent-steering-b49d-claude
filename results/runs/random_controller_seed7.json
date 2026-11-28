@@ -557,5 +557,7 @@
    "lr_now": 2e-05
   }
  ],
- "created": 1795823884.8629298
+ "created": 1795830800.2775536,
+ "races": [],
+ "race_discarded": 0
 }

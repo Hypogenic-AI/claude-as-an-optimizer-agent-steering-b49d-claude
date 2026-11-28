@@ -531,14 +531,14 @@
   },
   {
    "compute": 405000,
-   "type": "continue"
-  },
-  {
-   "compute": 607500,
    "type": "set_averaging",
    "mode": "ema",
    "every": 1,
    "decay": 0.99
+  },
+  {
+   "compute": 607500,
+   "type": "continue"
   },
   {
    "compute": 810000,
@@ -553,6 +553,8 @@
    "type": "continue"
   }
  ],
- "created": 1795823359.7028015,
+ "created": 1795830127.5630891,
+ "races": [],
+ "race_discarded": 0,
  "decision_log": "results/agent_logs/claude_agent_no_ckpt_seed5.jsonl"
 }

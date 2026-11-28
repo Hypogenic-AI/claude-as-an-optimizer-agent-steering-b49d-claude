@@ -1,0 +1,318 @@
+{
+ "frozen_val": 0.9307999610900879,
+ "frozen_val_v8_smoke": 0.9307999610900879,
+ "frozen_matches_v8": true,
+ "frozen_seed0_val": 0.9323999881744385,
+ "frozen_seed0_matches_v8": true,
+ "scripted_pilot_best_seed1000_val": 0.939,
+ "pilot_v2_argmax_row_seed1000": 0.939,
+ "scripted_pilot_best_matches_v8_pilot": true,
+ "no_race_sched_has_no_u0": true,
+ "fork_first_batch_identical": true,
+ "fork_cutout_gen_identical": true,
+ "fork_shares_data_not_model": true,
+ "identical_candidates_race": {
+  "epochs": 1,
+  "compute_if_adopt": 45000,
+  "compute_if_discard_all": 90000
+ },
+ "identical_candidates_same_weights": true,
+ "identical_candidates_same_trace": true,
+ "race_does_not_touch_main": true,
+ "discard_all": {
+  "compute": 292500,
+  "expected": 292500,
+  "discarded": 90000,
+  "weights_unchanged": true
+ },
+ "discard_all_ok": true,
+ "discard_lr_continuity": {
+  "before": 0.006915254237288136,
+  "after": 0.006915254237288136
+ },
+ "discard_lr_continuity_ok": true,
+ "adopt": {
+  "H1_action": {
+   "candidate": {
+    "type": "set_regularization",
+    "label_smoothing": 0.0,
+    "wd": 0.1
+   },
+   "H": 1,
+   "applied": {
+    "type": "adopt_race",
+    "index": 1,
+    "candidate": {
+     "type": "set_regularization",
+     "label_smoothing": 0.0,
+     "wd": 0.1
+    },
+    "race_discarded": 45000
+   },
+   "weights_equal": true,
+   "opt_equal": true,
+   "avg_equal": true,
+   "reg_equal": true,
+   "val_equal": true,
+   "race_reported_val": 0.8208,
+   "t2_val": 0.8208,
+   "compute": 292500,
+   "expected_compute": 292500,
+   "discarded": 45000,
+   "lr_t1_now": 0.006644067796610169,
+   "lr_t2_now": 0.006644067796610169,
+   "lr_continuity": true,
+   "compression_max_abs_err": 8.944667923005412e-19,
+   "lr_at_budget": 0.0,
+   "lr_last_step_positive": true,
+   "final_compute": 1350000,
+   "main_line_steps": 2610,
+   "ok": true
+  },
+  "H2_continue": {
+   "candidate": "continue",
+   "H": 2,
+   "applied": {
+    "type": "adopt_race",
+    "index": 0,
+    "candidate": "continue",
+    "race_discarded": 90000
+   },
+   "weights_equal": true,
+   "opt_equal": true,
+   "avg_equal": true,
+   "reg_equal": true,
+   "val_equal": true,
+   "race_reported_val": 0.8486,
+   "t2_val": 0.8486,
+   "compute": 382500,
+   "expected_compute": 382500,
+   "discarded": 90000,
+   "lr_t1_now": 0.006372881355932203,
+   "lr_t2_now": 0.006372881355932203,
+   "lr_continuity": true,
+   "compression_max_abs_err": 9.75781955236954e-19,
+   "lr_at_budget": 0.0,
+   "lr_last_step_positive": true,
+   "final_compute": 1350000,
+   "main_line_steps": 2520,
+   "ok": true
+  }
+ },
+ "rules": {
+  "k0_refused": true,
+  "k6_refused": true,
+  "H4_refused": true,
+  "three_candidates_refused": true,
+  "continue_only_refused": true,
+  "bad_type_refused": true,
+  "two_actions_H2_refused_by_cap": true,
+  "continue_vs_A_H2_allowed": true,
+  "second_race_same_decision_refused": true,
+  "fallback": {
+   "at_compute": 202500,
+   "epochs": 2,
+   "candidates": [
+    "continue",
+    {
+     "type": "set_wd",
+     "wd": 0.1
+    }
+   ],
+   "adopted": 0,
+   "discarded": 90000,
+   "note": "discarding every branch would exceed the race budget; the 'continue' branch was kept",
+   "branch_val_acc": [
+    0.8486,
+    0.8558
+   ],
+   "branch_val_loss": [
+    0.6067,
+    0.5859
+   ],
+   "main_line_val_acc_before": 0.8102,
+   "compute_after": 382500
+  },
+  "fallback_ok": true,
+  "after_90k_status": {
+   "available": true,
+   "reason": null,
+   "races_used": 1,
+   "races_max": 2,
+   "discarded_so_far": 90000,
+   "cap": 135000,
+   "remaining": 45000
+  },
+  "second_race_adopted": true,
+  "third_race_refused": true,
+  "adopt_without_race_is_continue": true,
+  "compute_after": 472500,
+  "compute_le_budget": true,
+  "H3_adopt_uses_full_cap": true,
+  "ok": true
+ },
+ "full_race_run": {
+  "compute_used": 1350000,
+  "discarded": 90000,
+  "races": [
+   {
+    "at_compute": 202500,
+    "epochs": 1,
+    "candidates": [
+     "continue",
+     {
+      "type": "set_wd",
+      "wd": 0.1
+     }
+    ],
+    "adopted": 0,
+    "discarded": 45000,
+    "note": null,
+    "branch_val_acc": [
+     0.819,
+     0.8142
+    ],
+    "branch_val_loss": [
+     0.665,
+     0.6851
+    ],
+    "main_line_val_acc_before": 0.8102,
+    "compute_after": 292500
+   },
+   {
+    "at_compute": 607500,
+    "epochs": 1,
+    "candidates": [
+     "continue",
+     {
+      "type": "set_wd",
+      "wd": 0.1
+     }
+    ],
+    "adopted": 1,
+    "discarded": 45000,
+    "note": null,
+    "branch_val_acc": [
+     0.905,
+     0.9052
+    ],
+    "branch_val_loss": [
+     0.4624,
+     0.4652
+    ],
+    "main_line_val_acc_before": 0.8928,
+    "compute_after": 697500
+   }
+  ],
+  "val": 0.9371999502182007,
+  "event_types": [
+   [
+    67500,
+    "set_regularization"
+   ],
+   [
+    292500,
+    "adopt_race"
+   ],
+   [
+    405000,
+    "continue"
+   ],
+   [
+    607500,
+    "set_wd"
+   ],
+   [
+    697500,
+    "adopt_race"
+   ],
+   [
+    810000,
+    "continue"
+   ],
+   [
+    1012500,
+    "continue"
+   ],
+   [
+    1215000,
+    "continue"
+   ]
+  ]
+ },
+ "full_race_run_ok": true,
+ "scripted_pilot_best_short": {
+  "compute_used": 1350000,
+  "discarded": 90000,
+  "val": 0.9366,
+  "minus_scripted_pilot_best_pp": -0.24
+ },
+ "short_ok": true,
+ "random_controller": {
+  "compute_used": 1350000,
+  "races": [],
+  "n_events": 7
+ },
+ "random_ok": true,
+ "race_doc_in_system": true,
+ "race_in_probe_help": true,
+ "race_line_in_report": true,
+ "v8_text_kept": true,
+ "max_probes": 3,
+ "mock": {
+  "n_rows": 8,
+  "decision_indices": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7
+  ],
+  "race_rows": [
+   {
+    "k": 1,
+    "action": {
+     "type": "adopt_race",
+     "index": 1,
+     "candidate": {
+      "type": "set_regularization",
+      "wd": 0.1
+     },
+     "race_discarded": 45000
+    },
+    "is_default": false,
+    "probe_compute": 45000,
+    "race": {
+     "at_compute": 202500,
+     "epochs": 1,
+     "candidates": [
+      "continue",
+      {
+       "type": "set_regularization",
+       "wd": 0.1
+      }
+     ],
+     "adopted": 1,
+     "discarded": 45000,
+     "note": null,
+     "branch_val_acc": [
+      0.8774,
+      0.8718
+     ],
+     "branch_val_loss": [
+      0.5513,
+      0.5683
+     ],
+     "main_line_val_acc_before": 0.8404,
+     "compute_after": 292500
+    }
+   }
+  ],
+  "compute_used": 1350000,
+  "memory_has_race": true
+ },
+ "mock_ok": true
+}

@@ -42,6 +42,8 @@ def run_controlled(data, seed, start, policy, allow_ckpt=True, log_path=None):
     k = 0
     while not tr.stopped and tr.compute < H.BUDGET and tr.compute < tr.sched["t_end"] * H.BUDGET:
         nxt = next((m for m in marks if m > tr.compute), H.BUDGET)
+        # v9: decision index = index of the mark reached (a race can jump past marks); == a plain counter without races
+        k = max(k, marks.index(nxt)) if nxt in marks else k
         tr.train_until(nxt)
         if tr.compute + H.BS > min(H.BUDGET, tr.sched["t_end"] * H.BUDGET):
             break
@@ -52,11 +54,16 @@ def run_controlled(data, seed, start, policy, allow_ckpt=True, log_path=None):
         if hasattr(policy, "observe"):          # v4: decision memory (Claude arms) records the applied action
             policy.observe(k, applied)
         if rec is not None:
+            # v9: discarded race compute (charged when the race is resolved by apply) counts as probe compute
+            rc = tr.last_race["discarded"] if tr.last_race else 0
             rec.update(decision_index=k, step=c0 // H.BS, action=applied,
                        is_default=(applied.get("type") == "continue" and len(applied) == 1),
-                       probe_compute=rec.get("probe_compute", 0))
+                       probe_compute=rec.get("probe_compute", 0) + rc)
+            if tr.last_race:
+                rec["race"] = tr.last_race
             logs.append(rec)
         k += 1
+    # v9: k = (index of the last mid-run decision) + 1 here, i.e. the v1-v8 counter value when no race jumped past a mark
     # final decision (model selection) at end of training
     tr.save_ckpt()
     c0 = tr.compute
@@ -74,7 +81,7 @@ def run_controlled(data, seed, start, policy, allow_ckpt=True, log_path=None):
             for r in logs:
                 f.write(json.dumps({**{k_: r[k_] for k_ in ("decision_index", "step", "prompt", "response", "action",
                                                             "is_default", "probe_compute", "latency_s", "tokens")},
-                                    "probes": r.get("probes", [])}) + "\n")
+                                    "probes": r.get("probes", []), **({"race": r["race"]} if r.get("race") else {})}) + "\n")
     return tr, logs
 
 
@@ -113,6 +120,22 @@ def make_scripted_policy(at_actions):
         if final:
             return {"final": "current"}, None
         return dict(at_actions.get(k, {"type": "continue"})), None
+    return pol
+
+
+SHORT_DISCARD = 90_000     # v9 (pre-registered): fixed exploration cost charged by scripted_pilot_best_short
+SHORT_AT = 1               # ... at the 15% decision (the earliest decision at which a race is available)
+
+
+def make_short_policy(at_actions, discard=SHORT_DISCARD, at=SHORT_AT):
+    """v9 diagnostic (not scored): make_scripted_policy(at_actions) + `discard` examples charged at decision `at` through
+    the SAME mechanism as discarded race compute (Trainer._charge_discard: main line shortened, remaining schedule
+    compressed to end at the budget). Isolates the cost of exploration from its information."""
+    base = make_scripted_policy(at_actions)
+    def pol(tr, k, final, allow_ckpt):
+        if not final and k == at:
+            tr._charge_discard(discard)
+        return base(tr, k, final, allow_ckpt)
     return pol
 
 
@@ -172,7 +195,22 @@ def make_random_policy(seed, tuned):
             opts = ["current", rng.choice(tr.ckpts)["id"]] + (["averaging"] if tr.avg is not None else [])
             return {"final": rng.choice(opts), "bn": rng.choice(["averaged", "recompute"])}, None
         c = rng.choice(["continue", "set_lr", "switch_optimizer", "rollback", "set_wd", "average", "set_averaging",
-                        "set_regularization"])   # v6: same action space as the agent
+                        "set_regularization", "race"])   # v6: same action space as the agent (v9: + branch race)
+        if c == "race":
+            # v9: H = 1 race of 'continue' vs one random set_regularization / set_wd / set_lr draw, adopt a random branch
+            if not tr.race_status(k)["available"]:
+                return {"type": "continue"}, None
+            c2 = rng.choice(["set_regularization", "set_wd", "set_lr"])
+            if c2 == "set_regularization":
+                a = {"type": "set_regularization", "cutout": rng.choice(H.CUTOUT_SIZES), "label_smoothing": rng.choice([0.0, 0.1, 0.2, 0.3])}
+            elif c2 == "set_wd":
+                a = {"type": "set_wd", "wd": tr.wd * rng.choice([0.5, 2.0])}
+            else:
+                a = {"type": "set_lr", "lr_scale": rng.choice([0.5, 0.7, 1.5, 2.0])}
+            res = tr.race(1, ["continue", a], k)
+            if "error" in res:
+                return {"type": "continue"}, None
+            return {"type": "adopt_race", "index": rng.choice([0, 1])}, None
         if c == "set_regularization":
             a = {"type": "set_regularization"}
             if rng.random() < 0.7:
@@ -283,11 +321,36 @@ compute; the setting persists (rollback / branch do not undo it) until changed a
   next to the validation numbers, per epoch.
 All validation numbers you see are computed with the same predictor used for final scoring (4-view test-time augmentation:
 identity, horizontal flip, and a 1-pixel-shifted copy of each).
+
+Branch race (a probe; available at the 15%, 30%, 45%, 60% and 75% decisions):
+  {"probe":"race","epochs":H,"candidates":[A,B]}   H in {1, 2, 3} epochs (90, 180 or 270 steps per branch); 1 or 2
+  candidates, each either "continue" or an action object of type set_regularization, set_wd or set_lr (compound fields
+  allowed, same semantics as the actions above).
+  - The harness copies the full training state once per candidate: weights, optimizer state, LR schedule, regularisation
+    setting, running-average shadow, and the data-order / augmentation / cutout random-number state. Each branch applies
+    its candidate and trains H epochs on the planned schedule. All branches see byte-identical batches, so the comparison
+    is paired.
+  - Reported per branch: validation accuracy / loss (same 4-view predictor), train-subset accuracy / loss and the gap, and
+    the validation trace every half epoch.
+  - A race measures an H-epoch effect, longer than a look-ahead but shorter than the full run.
+  - After the race you answer either {"type":"adopt_race","index":i} (optionally with further compound fields such as
+    "cutout", "label_smoothing", "base_lr" / "lr_scale" / "lr", "wd", applied on top of branch i from its next step), or any
+    other decision. adopt_race makes branch i the main line: its H epochs count as main-line progress and are not lost; only
+    the other branch's compute is discarded. Any other answer discards every branch, and the main line continues from the
+    state before the race with that decision applied.
+  - Cost: every branch step is charged. Discarded compute = H x __EPOCH__ examples per discarded branch. Discarded race
+    compute is capped at __RCAP__ examples per run (10% of the budget); at most __RMAX__ races per run and one per decision. A
+    race is refused if its worst case exceeds the remaining race budget: the worst case is (number of candidates - 1) x H x
+    __EPOCH__ if one candidate is "continue", otherwise (number of candidates) x H x __EPOCH__. If discarding every branch
+    would exceed the remaining race budget, the "continue" branch is kept as the main line instead.
+  - Discarded compute shortens the main line by the same amount: the remaining planned LR schedule is compressed so that
+    the LR still decays to 0 exactly when the budget runs out. Every report shows the remaining race budget.
 """
 # v4: budget-derived numbers (no hard-coded budget in the prompt)
 SYSTEM_T = (SYSTEM.replace("__STEPS__", str(H.BUDGET // H.BS)).replace("__BN__", str(H.BN_RECOMPUTE))
           .replace("__BNSTEPS__", str(H.BN_RECOMPUTE // H.BS)).replace("__EF__", f"{(H.BUDGET - H.BN_RECOMPUTE) / H.BUDGET:.5f}")
-          .replace("__B__", str(H.BUDGET)))
+          .replace("__B__", str(H.BUDGET)).replace("__EPOCH__", f"{H.EPOCH:,}").replace("__RCAP__", f"{H.RACE_DISCARD_CAP:,}")
+          .replace("__RMAX__", str(H.RACE_MAX_PER_RUN)))
 EPOCHS = H.BUDGET // H.EPOCH
 
 # v5 (pre-registered in planning.md): the shared start of every controller arm (claude_agent, claude_agent_no_ckpt,
@@ -314,6 +377,8 @@ PROBE_HELP = """Before deciding you MAY request up to {n} cheap probes (each is 
   {{"type":"average_eval","checkpoints":["ckN",...],"include_current":true}}  -> val accuracy of the weight average (cost 5000)
   {{"type":"averaging_eval"}}  -> val accuracy/loss of the in-run running average with BN recomputed, next to the current
      model's (cost 5000; only if set_averaging is on)
+  {{"probe":"race","epochs":<1|2|3>,"candidates":["continue" or action, action]}}  -> paired multi-epoch branch race (see
+     "Branch race" above; counts as one probe; only at the 15%-75% decisions; you then answer adopt_race or another decision)
 To request probes, reply with JSON {{"probes":[...]}} . Otherwise reply with your decision."""
 
 FINAL_HELP = """This is the FINAL decision: training compute is exhausted (or you stopped). Choose which model to return as final:
@@ -400,12 +465,21 @@ def merge_pilot_v2(odir):
     return True
 
 
-def report(tr, tuned, allow_ckpt, final, prov=PROV_TRANSFERRED):
+def race_line(tr, k):
+    """v9: race budget readout (every report)."""
+    st = tr.race_status(k)
+    return (f"Branch race budget: races used {st['races_used']}/{st['races_max']}; discarded race compute so far "
+            f"{st['discarded_so_far']:,} / cap {st['cap']:,} (remaining {st['remaining']:,}); race available at this decision: "
+            + ("yes" if st["available"] else f"no ({st['reason']})"))
+
+
+def report(tr, tuned, allow_ckpt, final, prov=PROV_TRANSFERRED, k=None):
     r = [f"## Run state  (decision point; compute used {tr.compute:,} / budget {tr.budget:,} = {tr.compute / tr.budget:.0%}, remaining {tr.remaining():,})",
          f"Batch size 500; 1 epoch = {H.EPOCH:,} examples. Model: airbench-style ResNet-less CNN (~2M params, BatchNorm, flip+translate aug).",
          f"Current regularisation: label_smoothing {tr.label_smoothing:g}, cutout {tr.cutout} px (set_regularization).",
          f"Current optimizer: {tr.family}  current lr: {tr.current_lr():.6g}  base (peak) lr of the current plan: {tr.base_lr:.6g}  wd: {tr.wd:g}  schedule: {json.dumps(tr.sched)}",
          f"Provenance: {prov}.",
+         *([race_line(tr, k if not final else -1)] if k is not None else []),
          f"Tuned static recipes (tuned at this {EPOCHS}-epoch budget; peak lr found by validation sweep on tuning seed 1000, "
          "linear warmup 0.5 epoch then linear decay to 0 at budget end, default wd):",
          "  " + ", ".join(f"{f}: lr={v['lr']:g} wd={H.DEFAULT_WD[f]:g} (sweep val_acc {v['val_acc']:.4f})" for f, v in tuned.items()),
@@ -499,6 +573,10 @@ def reason_snippet(text, n=REASON_CHARS):
 
 
 def probe_summary(p):
+    if p.get("type") == "race" and "branches" in p:     # v9: compact race record for the decision memory
+        return dict(type="race", epochs=p["epochs"], main_line_val_acc_before=p["main_line_val_acc_before"],
+                    branches=[dict(candidate=b["candidate"], val_acc=b["val_acc"], val_loss=b["val_loss"], acc_gap=b["acc_gap"])
+                              for b in p["branches"]])
     keep = ("type", "optimizer", "lr", "cutout", "label_smoothing", "steps", "from_ckpt", "ckpts", "val_acc_before", "val_acc_after", "val_loss_after",
             "val_acc", "val_loss", "averaging_bn_recomputed_val_acc", "averaging_bn_averaged_val_acc", "current_val_acc",
             "compute_charged", "error")
@@ -527,7 +605,7 @@ def make_claude_policy(tuned, run_name, memory=True, prov=PROV_TRANSFERRED):
         raise FileNotFoundError(f"regularisation pilot table {REG_PILOT} missing (v8: run `run_arms.py reg_pilot_v2` first)")
     mem = []
     SYS = system_prompt(prov)
-    report_ = lambda tr, tuned, allow_ckpt, final: report(tr, tuned, allow_ckpt, final, prov)
+    report_ = lambda tr, tuned, allow_ckpt, final, k=None: report(tr, tuned, allow_ckpt, final, prov, k)
 
     def observe(k, applied):
         for m in mem:
@@ -535,7 +613,7 @@ def make_claude_policy(tuned, run_name, memory=True, prov=PROV_TRANSFERRED):
                 m["applied"] = applied
 
     def pol(tr, k, final, allow_ckpt):
-        rep = memory_block(mem, tr) + report_(tr, tuned, allow_ckpt, final) if memory else report_(tr, tuned, allow_ckpt, final)
+        rep = memory_block(mem, tr) + report_(tr, tuned, allow_ckpt, final, k) if memory else report_(tr, tuned, allow_ckpt, final, k)
         c_dec = tr.compute
         ev_dec = dict(val_acc=tr.ckpts[-1]["val_acc"], val_loss=tr.ckpts[-1]["val_loss"])
         if final:
@@ -554,13 +632,18 @@ def make_claude_policy(tuned, run_name, memory=True, prov=PROV_TRANSFERRED):
         results = []
         if "probes" in dec and (not final or tr.avg is not None):
             results = []
-            plist = list(dec["probes"])[:MAX_PROBES]
+            is_race = lambda pr: isinstance(pr, dict) and "race" in (pr.get("probe"), pr.get("type"))
+            plist = [pr for pr in list(dec["probes"])[:MAX_PROBES] if isinstance(pr, dict)]
             if final:     # only one averaging_eval at the final decision
                 plist = [pr for pr in plist if isinstance(pr, dict) and pr.get("type") == "averaging_eval"][:1]
+            # v9: a race runs after the other probes of the request (it forks from the state they leave behind)
+            plist = [pr for pr in plist if not is_race(pr)] + [pr for pr in plist if is_race(pr)]
             for pr in plist:
                 c0 = tr.compute
                 try:
-                    if pr.get("type") == "averaging_eval":
+                    if is_race(pr):
+                        res = tr.race(pr.get("epochs", 1), pr.get("candidates", []), k)
+                    elif pr.get("type") == "averaging_eval":
                         res = tr.probe_averaging()
                     elif pr.get("type") == "average_eval" and allow_ckpt:
                         res = tr.probe_average(list(pr.get("checkpoints", [])), bool(pr.get("include_current", True)))
@@ -572,9 +655,18 @@ def make_claude_policy(tuned, run_name, memory=True, prov=PROV_TRANSFERRED):
                     res = dict(error=str(e))
                 probe_c += tr.compute - c0
                 results.append(res)
-            p2 = (SYS + "\n" + (memory_block(mem, tr) if memory else "") + report_(tr, tuned, allow_ckpt, final) + "\n\n## Your earlier reply\n" + resp +
-                  "\n\n## Probe results (compute already charged)\n" + "\n".join(json.dumps(r) for r in results) +
-                  "\n\nNo more probes are available at this decision point. Now give your decision.\n" +
+            race_txt = ""
+            if tr._race_pending is not None:
+                rr = tr._race_pending["result"]
+                race_txt = ("\n\n## Branch race pending (compute of the branches not yet charged)\n"
+                            f"Answer {{\"type\":\"adopt_race\",\"index\":i}} (optionally with further compound fields) to make branch i "
+                            f"the main line: its {rr['epochs']} epoch(s) count as main-line progress, discarded = {rr['compute_if_adopt']:,}. "
+                            f"Any other decision discards every branch (discarded = {rr['compute_if_discard_all']:,}"
+                            + ("" if rr["discard_all_allowed"] else "; this exceeds the remaining race budget, so the 'continue' branch "
+                               "would be kept as the main line instead") + ") and is applied from the state before the race.")
+            p2 = (SYS + "\n" + (memory_block(mem, tr) if memory else "") + report_(tr, tuned, allow_ckpt, final, k) + "\n\n## Your earlier reply\n" + resp +
+                  "\n\n## Probe results (compute already charged, except a pending race)\n" + "\n".join(json.dumps(r) for r in results) +
+                  race_txt + "\n\nNo more probes are available at this decision point. Now give your decision.\n" +
                   ((FINAL_HELP if allow_ckpt else FINAL_HELP_NO_CKPT) + "\n" if final else "") + ANSWER)
             prompts.append(p2)
             resp2, lat2, tok2 = call_claude(p2)
@@ -605,7 +697,8 @@ def save(tr, arm, seed, extra=None, out=None):
     torch.save(sd, path)
     ev = H.evaluate(tr.model, tr.data)
     rec = dict(arm=arm, seed=seed, checkpoint=path, compute_used=int(tr.compute), val_acc=ev["val_acc"],
-               history=tr.history, events=tr.events, created=time.time())
+               history=tr.history, events=tr.events, created=time.time(),
+               races=tr.races, race_discarded=int(tr.race_discarded))     # v9
     if extra:
         rec.update(extra)
     os.makedirs(f"{OUT_}/runs", exist_ok=True)
@@ -727,9 +820,9 @@ def main():
         seed = int(sys.argv[2]); tuned = json.load(open(TUNED))
         start = dict(START_TRANSFERRED)      # v5: the frozen arm's (transferred) start
         odir = os.environ.get("DIAG_DIR", "results/diagnostics"); os.makedirs(odir + "/ckpt", exist_ok=True)
-        keep = os.environ.get("DIAG_ARMS", "scripted_table_lr,frozen_cutout_diag,scripted_pilot_best").split(",")
+        keep = os.environ.get("DIAG_ARMS", "scripted_table_lr,frozen_cutout_diag,scripted_pilot_best,scripted_pilot_best_short").split(",")
         # v8: scripted_pilot_best = transferred start -> ONE compound action (base_lr 8e-3 + pilot-v2 argmax setting) -> current
-        pb_cfg = pilot_best_cfg() if "scripted_pilot_best" in keep else None
+        pb_cfg = pilot_best_cfg() if ("scripted_pilot_best" in keep or "scripted_pilot_best_short" in keep) else None
         for arm, pol in [a_p for a_p in [("frozen_ema_diag", make_fixed_avg_policy("ema", 0.75, 0.99)),
                          ("frozen_ema_diag_bnrecompute", make_fixed_avg_policy("ema", 0.75, 0.99, bn="recompute")),
                          ("frozen_swa_diag", make_fixed_avg_policy("swa", 0.75, every=5)),
@@ -739,7 +832,9 @@ def main():
                          # v6: tool-vs-decision controls (transferred start, fixed actions, final current)
                          ("scripted_table_lr", make_scripted_policy(SCRIPTED_TABLE_LR)),
                          ("frozen_cutout_diag", make_scripted_policy(FROZEN_CUTOUT_DIAG)),
-                         ("scripted_pilot_best", make_scripted_policy(pilot_actions(pb_cfg)) if pb_cfg else None)] if a_p[0] in keep]:
+                         ("scripted_pilot_best", make_scripted_policy(pilot_actions(pb_cfg)) if pb_cfg else None),
+                         # v9: same rule, main line shortened by a fixed 90,000 discarded examples at 15% (exploration cost)
+                         ("scripted_pilot_best_short", make_short_policy(pilot_actions(pb_cfg)) if pb_cfg else None)] if a_p[0] in keep]:
             tr, _ = run_controlled(data, seed, start, pol)
             ev = H.evaluate(tr.model, data)
             hist = tr.avg["hist"] if tr.avg else []
@@ -747,8 +842,10 @@ def main():
                        bn_averaged_val_acc_at_end=hist[-1]["approx_avg_val_acc"] if hist else None,
                        current_val_acc_at_end=hist[-1]["current_val_acc"] if hist else None,
                        avg_hist=hist, events=tr.events, history=tr.history)
-            if arm == "scripted_pilot_best":
+            if arm in ("scripted_pilot_best", "scripted_pilot_best_short"):
                 rec.update(pilot_cfg=pb_cfg, pilot_path=REG_PILOT_V2)
+            if arm == "scripted_pilot_best_short":
+                rec.update(discarded=tr.race_discarded, discard_at_decision=SHORT_AT)
             assert tr.compute <= H.BUDGET
             json.dump(rec, open(f"{odir}/{arm}_seed{seed}.json", "w"), indent=1)
             sd = {k: v.detach().float().cpu() if v.is_floating_point() else v.cpu() for k, v in tr.model.state_dict().items()}

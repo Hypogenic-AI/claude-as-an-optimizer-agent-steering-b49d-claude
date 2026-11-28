@@ -24,6 +24,13 @@ LS_RANGE = (0.0, 0.3)                # v6: allowed label-smoothing range
 DEFAULT_LS = 0.2                     # v1-v5 hard-coded label smoothing (unchanged default)
 N_TRSUB = 5000                       # v6: fixed non-augmented train subset for the free generalisation-gap readout
 FAMILIES = ["adamw", "sgd_momentum", "lion", "muon"]
+# v9: charged, paired, multi-epoch branch race with keep-best adoption (Trainer.race / apply 'adopt_race')
+RACE_EPOCHS = (1, 2, 3)              # allowed race horizons H (epochs of 45k examples = 90 steps each)
+RACE_MAX_CANDIDATES = 2
+RACE_MAX_PER_RUN = 2
+RACE_DISCARD_CAP = BUDGET // 10      # 135,000: discarded race compute per run (T2 "exploration budget")
+RACE_DECISIONS = (1, 2, 3, 4, 5)     # allowed decision indices (DECISION_FRACS 15% .. 75%)
+RACE_ACTION_TYPES = ("set_regularization", "set_wd", "set_lr")
 DEFAULT_WD = {"adamw": 0.05, "sgd_momentum": 5e-4, "lion": 0.5, "muon": 0.0}
 
 
@@ -251,6 +258,11 @@ class Trainer:
         self.cutout = 0
         self.label_smoothing = DEFAULT_LS
         self.cut_gen = cutout_gen(seed)   # separate generator: data order / flip / translate stream is unaffected
+        # v9: branch race state
+        self.race_discarded = 0    # discarded race compute so far (charged; counted in self.compute)
+        self.races = []            # summaries of every race run (results, adoption, discarded compute)
+        self._race_pending = None  # branches of the race at the current decision, until resolved by apply()
+        self.last_race = None      # summary of the race resolved by the most recent apply() (None if none)
 
     # --- v3: in-run weight averaging (shadow copy; never touches main-line weights, RNG or data stream)
     @torch.no_grad()
@@ -346,6 +358,8 @@ class Trainer:
             base = 0.0
         else:
             u = max(0.0, (c - s["t0"]) / max(1.0, t_end - s["t0"]))
+            if "u0" in s:   # v9: remaining planned schedule compressed after discarded race compute (see _charge_discard)
+                u = s["u0"] + (1.0 - s["u0"]) * u
             f = {"linear": 1 - u, "cosine": 0.5 * (1 + math.cos(math.pi * u)), "constant": 1.0}[s["shape"]]
             base = s["lr0"] * f
         if c < self.ramp_until:
@@ -354,6 +368,35 @@ class Trainer:
 
     def current_lr(self):
         return self.lr_at(self.compute)
+
+    def _sched_u(self, c):
+        """v9: schedule progress u in [0, 1] at compute c (same formula as lr_at)."""
+        s = self.sched
+        t_end = s["t_end"] * self.budget
+        if c >= t_end:
+            return 1.0
+        u = max(0.0, (c - s["t0"]) / max(1.0, t_end - s["t0"]))
+        return s["u0"] + (1.0 - s["u0"]) * u if "u0" in s else u
+
+    def _reanchor(self, lr0):
+        """lr0 = lr0, t0 = now, schedule restarts from u = 0 (v1-v8 semantics of lr / shape / end_frac / switch)."""
+        self.sched.update(lr0=lr0, t0=self.compute)
+        self.sched.pop("u0", None)
+
+    def _charge_discard(self, D):
+        """v9: charge D examples of discarded race compute. The main line loses D examples of training; the REMAINING
+        planned schedule is uniformly compressed so that it still ends exactly at the planned end (t_end * budget, i.e.
+        LR reaches 0 when the budget runs out). Equivalently, in main-line-progress coordinates the schedule end moves to
+        t_end * budget - discarded_so_far (the end_frac mechanism; exact for linear decay, shape-preserving otherwise)."""
+        D = int(D)
+        if D <= 0:
+            return
+        u_now = self._sched_u(self.compute)
+        self.compute += D
+        self.race_discarded += D
+        assert self.compute < self.sched["t_end"] * self.budget and self.compute <= self.budget, (self.compute, D)
+        self.sched["t0"] = self.compute
+        self.sched["u0"] = u_now
 
     def _equiv_peak(self, lr_now):
         """Peak lr of the ORIGINAL full-budget warmup+linear-decay schedule that passes through lr_now at this point."""
@@ -567,10 +610,143 @@ class Trainer:
         return dict(type="average_eval", ckpts=ids, include_current=include_current,
                     compute_charged=BN_RECOMPUTE, val_acc=round(ev["val_acc"], 4), val_loss=round(ev["val_loss"], 4))
 
+    # --- v9: paired multi-epoch branch race with keep-best adoption
+    def race_status(self, decision_index):
+        """What a race at this decision may still use (rendered in every Claude report)."""
+        left = RACE_DISCARD_CAP - self.race_discarded
+        why = None
+        if decision_index not in RACE_DECISIONS:
+            why = "races are only available at the 15%-75% decisions"
+        elif len(self.races) >= RACE_MAX_PER_RUN:
+            why = f"the per-run maximum of {RACE_MAX_PER_RUN} races is used up"
+        elif left < EPOCH:
+            why = "remaining race budget is below one epoch"
+        return dict(available=why is None, reason=why, races_used=len(self.races), races_max=RACE_MAX_PER_RUN,
+                    discarded_so_far=self.race_discarded, cap=RACE_DISCARD_CAP, remaining=left)
+
+    def fork(self):
+        """Independent copy of the FULL trainer state (model, optimizer state, schedule, regularisation, averaging shadow,
+        data-stream position and generator, cutout generator, history). Data and the checkpoint list are shared."""
+        memo = {id(self.data): self.data, id(self.ckpts): self.ckpts}
+        for g in (self.stream.gen, self.cut_gen):
+            g2 = torch.Generator(device=g.device); g2.set_state(g.get_state()); memo[id(g)] = g2
+        pend, self._race_pending = self._race_pending, None
+        try:
+            b = copy.deepcopy(self, memo)
+        finally:
+            self._race_pending = pend
+        return b
+
+    @staticmethod
+    def _norm_candidate(c):
+        if c == "continue" or (isinstance(c, dict) and c.get("type", "continue") == "continue" and len(c) <= 1):
+            return "continue"
+        if not isinstance(c, dict) or c.get("type") not in RACE_ACTION_TYPES:
+            raise ValueError(f"race candidate must be \"continue\" or an action of type {'/'.join(RACE_ACTION_TYPES)}: {c}")
+        keep = ("type", "cutout", "label_smoothing", "base_lr", "lr_scale", "lr", "wd")
+        return {k: c[k] for k in keep if k in c}
+
+    def race(self, epochs, candidates, decision_index):
+        """Fork one branch per candidate from the CURRENT state; every branch applies its candidate and trains `epochs`
+        epochs on the planned schedule, seeing byte-identical batches (paired). Nothing is charged until the race is
+        resolved by the next apply(): {'type':'adopt_race','index':i} makes branch i the main line (its compute counts as
+        main-line progress; the other branches are discarded and charged), any other action discards every branch."""
+        st = self.race_status(decision_index)
+        if not st["available"]:
+            return dict(type="race", error=st["reason"])
+        if self._race_pending is not None:
+            return dict(type="race", error="only one race per decision")
+        try:
+            H = int(epochs)
+            if H not in RACE_EPOCHS:
+                raise ValueError(f"epochs must be one of {list(RACE_EPOCHS)}")
+            cands = [self._norm_candidate(c) for c in list(candidates)]
+            if not 1 <= len(cands) <= RACE_MAX_CANDIDATES or all(c == "continue" for c in cands):
+                raise ValueError(f"1-{RACE_MAX_CANDIDATES} candidates, at least one of them an action")
+        except Exception as e:
+            return dict(type="race", error=str(e))
+        n, cost = len(cands), H * EPOCH
+        has_cont = "continue" in cands
+        worst = (n - 1) * cost if has_cont else n * cost
+        if worst > st["remaining"]:
+            return dict(type="race", error=f"worst-case discarded compute {worst:,} exceeds the remaining race budget "
+                                           f"{st['remaining']:,}")
+        end_c = min(self.budget, self.sched["t_end"] * self.budget)
+        if self.compute + n * cost > end_c - EPOCH:
+            return dict(type="race", error="not enough budget left in this run for this race")
+        c0 = self.compute
+        before = evaluate(self.model, self.data)
+        branches, out = [], []
+        for cand in cands:
+            b = self.fork()
+            if cand != "continue":
+                b.apply(dict(cand))      # logged in the branch's own event list (kept if adopted)
+            trace = []
+            for j in range(1, 2 * H + 1):
+                b.train_until(c0 + j * (EPOCH // 2))
+                h = b.history[-1]
+                trace.append(dict(epoch=h["epoch"], val_acc=h["val_acc"], val_loss=h["val_loss"]))
+            h = b.history[-1]
+            assert b.compute == c0 + cost, (b.compute, c0, cost)
+            out.append(dict(index=len(branches), candidate=cand, val_acc=h["val_acc"], val_loss=h["val_loss"],
+                            train_subset_acc=h["train_eval_acc"], train_subset_loss=h["train_eval_loss"],
+                            acc_gap=round(h["train_eval_acc"] - h["val_acc"], 4), lr_at_end=h["lr"],
+                            val_trace_per_half_epoch=trace))
+            branches.append(b)
+        res = dict(type="race", epochs=H, steps_per_branch=cost // BS, examples_per_branch=cost,
+                   from_compute=c0, from_epoch=round(c0 / EPOCH, 2),
+                   main_line_val_acc_before=round(before["val_acc"], 4), main_line_val_loss_before=round(before["val_loss"], 4),
+                   branches=out, compute_if_adopt=(n - 1) * cost, compute_if_discard_all=n * cost,
+                   discard_all_allowed=n * cost <= st["remaining"])
+        self._race_pending = dict(c0=c0, H=H, cands=cands, branches=branches, result=res)
+        return res
+
+    def _resolve_race(self, index):
+        """Adopt branch `index` (or None = discard every branch); charge the discarded compute (_charge_discard)."""
+        p, self._race_pending = self._race_pending, None
+        costs = [b.compute - p["c0"] for b in p["branches"]]
+        note = None
+        if index is None and sum(costs) > RACE_DISCARD_CAP - self.race_discarded:
+            index = p["cands"].index("continue")      # race-budget cap: keep the 'continue' branch (= the unchanged line)
+            note = "discarding every branch would exceed the race budget; the 'continue' branch was kept"
+        if index is not None:
+            kept, races = p["branches"][index], self.races
+            self.__dict__.update(kept.__dict__)        # main line := branch state (its H epochs count as main-line progress)
+            self.races = races
+            D = sum(costs) - costs[index]
+        else:
+            D = sum(costs)
+        self._charge_discard(D)
+        r = p["result"]
+        summ = dict(at_compute=p["c0"], epochs=p["H"], candidates=p["cands"], adopted=index, discarded=D, note=note,
+                    branch_val_acc=[b["val_acc"] for b in r["branches"]], branch_val_loss=[b["val_loss"] for b in r["branches"]],
+                    main_line_val_acc_before=r["main_line_val_acc_before"], compute_after=self.compute)
+        self.races.append(summ)
+        self.last_race = summ
+        return summ
+
     # --- apply an action (returns normalized action dict actually applied)
     def apply(self, a, allow_ckpt=True):
         t = a.get("type", "continue")
+        self.last_race = None
+        if self._race_pending is not None:
+            # v9: resolve the race of this decision first (adopt_race -> keep that branch; anything else -> discard all)
+            idx = a.get("index") if t == "adopt_race" else None
+            try:
+                idx = int(idx) if idx is not None else None
+                if idx is not None and not 0 <= idx < len(self._race_pending["branches"]):
+                    idx = None
+            except Exception:
+                idx = None
+            summ = self._resolve_race(idx)
+            if t == "adopt_race" and summ["adopted"] is None:
+                t = "continue"; a = {"type": "continue"}            # invalid index -> every branch discarded
+        elif t == "adopt_race":
+            return dict(type="continue")                             # no race pending: nothing to adopt
         applied = dict(type=t)
+        if t == "adopt_race":
+            applied.update(index=self.last_race["adopted"], candidate=self.races[-1]["candidates"][self.last_race["adopted"]],
+                           race_discarded=self.last_race["discarded"])
         if t in ("rollback", "branch", "average") and not allow_ckpt:
             return dict(type="continue", note=f"{t} not allowed")
         if t in ("rollback", "branch"):
@@ -585,7 +761,7 @@ class Trainer:
             self.model.load_state_dict(m.state_dict()); del m
             self._reinit_avg()
             applied.update(checkpoints=ids, include_current=inc)
-        if t == "set_regularization":
+        if t in ("set_regularization", "adopt_race"):
             # v6: takes effect from the next main-line step; costs 0 compute; persists across rollback/branch
             if "cutout" in a:
                 self.cutout = snap_cutout(a["cutout"]); applied["cutout"] = self.cutout
@@ -599,7 +775,7 @@ class Trainer:
             lr = float(a.get("lr", self.current_lr()))
             self.family, self.wd = fam, wd
             self.opts = make_opts(fam, self.model, lr, wd)
-            self.sched.update(lr0=lr, t0=self.compute)
+            self._reanchor(lr)
             self.ramp_from, self.ramp_until = self.compute, self.compute + 10 * BS
             applied.update(optimizer=fam, lr=lr, wd=wd)
         if "optimizer" in applied:
@@ -613,7 +789,7 @@ class Trainer:
         elif "lr" in a and "lr" not in applied:
             # current LR := lr now, then the schedule shape continues from here to t_end (linear: decays to 0 at t_end)
             lr = float(a["lr"])
-            self.sched.update(lr0=lr, t0=self.compute); applied["lr"] = lr
+            self._reanchor(lr); applied["lr"] = lr
             self.base_lr = self._equiv_peak(lr)
         if "wd" in a and "optimizer" not in applied:
             if True:
@@ -627,12 +803,12 @@ class Trainer:
             s = a.get("schedule", a)
             if "shape" in s and s["shape"] in ("linear", "cosine", "constant"):
                 if "lr0" not in applied and "lr" not in applied:
-                    self.sched.update(lr0=self.current_lr(), t0=self.compute)
+                    self._reanchor(self.current_lr())
                 self.sched["shape"] = s["shape"]; applied["shape"] = s["shape"]
             if "end_frac" in s:
                 ef = float(s["end_frac"]); ef = min(1.0, max(ef, (self.compute + BS) / self.budget))
                 if "lr" not in applied and "shape" not in applied:
-                    self.sched.update(lr0=self.current_lr(), t0=self.compute)
+                    self._reanchor(self.current_lr())
                 self.sched["t_end"] = ef; applied["end_frac"] = ef
         if t == "stop":
             self.stopped = True

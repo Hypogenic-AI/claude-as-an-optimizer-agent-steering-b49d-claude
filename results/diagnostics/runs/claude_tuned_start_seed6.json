@@ -521,7 +521,8 @@
    "compute": 67500,
    "type": "set_regularization",
    "cutout": 16,
-   "label_smoothing": 0.2
+   "label_smoothing": 0.2,
+   "wd": 0.05
   },
   {
    "compute": 202500,
@@ -551,7 +552,9 @@
    "type": "continue"
   }
  ],
- "created": 1795823348.4681144,
+ "created": 1795830142.4720266,
+ "races": [],
+ "race_discarded": 0,
  "decision_log": "results/diagnostics/agent_logs/claude_tuned_start_seed6.jsonl",
  "start": {
   "family": "adamw",

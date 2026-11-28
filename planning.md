@@ -396,3 +396,64 @@ regulariser, earlier.
 4. Delete stale ckpt/runs/agent_logs/diagnostics.
 5. `seeds.sbatch` 0–9.
 6. `post`: 100/100 reloads on CPU and CUDA; required arms first; `compute_used` ≤ 1,350,000.
+
+## v9 pre-registered (AutoResearch attempt from node bf5e4cf, 2026-11-28; written before any v9 result, incl. the smoke)
+
+**Why.** v8 (accepted): Claude applied the pilot-v2 argmax (`set_regularization` cutout 16, ls 0.2, `base_lr` 8e-3) as one
+compound action at 5% in 10/10 seeds, then only an EMA; 0 probes. Its main line equals the unscored `scripted_pilot_best`
+in every seed (residual +0.03 pp, the EMA final). Whiteboard T19/T21 and REPORT §8: further agent value needs a new
+evidence-gathering capability. ≤40-step look-aheads cannot measure slow levers (wd, ls, cutout schedules; T5, T8).
+
+**One change (TOOLS axis, T4): a charged, paired, multi-epoch branch race with keep-best adoption.**
+- Request (probe list, decisions 15%–75% only): `{"probe":"race","epochs":H,"candidates":[A,B]}`, H ∈ {1, 2, 3} epochs
+  (90/180/270 steps), 1–2 candidates, each `"continue"` or an action of type `set_regularization` / `set_wd` / `set_lr`
+  (compound fields allowed). A race counts as 1 probe (`MAX_PROBES` stays 3) and runs after the other probes of the request.
+- Isolation: `Trainer.fork()` deep-copies the full trainer state once per candidate (model, optimizer state, schedule,
+  regularisation, averaging shadow, data-stream position/generator, cutout generator, history). Branches see byte-identical
+  batches (paired). Report per branch: val acc/loss (4-view), train-subset acc/loss + gap, val trace per half epoch.
+- Adoption: round-2 answer `{"type":"adopt_race","index":i}` (optional further compound fields) makes branch i the main
+  line; its H epochs count as main-line progress. Any other answer discards every branch (the decision is then applied to
+  the pre-race state). Cap rule: if discarding all would exceed the remaining race budget, the `"continue"` branch is kept.
+- Charging: every branch step is charged. Discarded branches are charged when the race is resolved and logged as
+  `probe_compute`. Cap: 135,000 discarded examples per run (10%), ≤ 2 races per run, ≤ 1 per decision; a race is refused if
+  its worst case ((n−1)·H·45k with a `"continue"` candidate, n·H·45k otherwise) exceeds the remaining cap.
+- Schedule: after discarded compute D the remaining planned schedule is uniformly compressed (`sched.u0`, re-anchored at
+  the current compute) so it ends exactly at the planned end (LR → 0 when the budget runs out). Equivalent to moving the
+  schedule end to budget − discarded in main-line-progress coordinates (the `end_frac` mechanism; exact for linear decay).
+  `compute_used` ≤ 1,350,000 by construction (asserted).
+- With no race the harness is bit-identical to v8 (the `u0` key is absent; the controller's decision index equals the v8
+  counter).
+- Prompt: race documented neutrally (semantics, paired batches, cost, cap, compression) plus the sentence "A race measures
+  an H-epoch effect, longer than a look-ahead but shorter than the full run." Every report shows the race budget. No race is
+  recommended; the pilot-v2 table and all v8 text are kept, including "'continue' is the right call".
+
+**Other arms.** `frozen_agent`, `static_*`, `rule_based`, `best_val_checkpoint`, `scripted_table_lr`, `frozen_cutout_diag`,
+`scripted_pilot_best` bit-identical to v8. `random_controller` gains a `"race"` option (H = 1, `"continue"` vs one random
+set_regularization / set_wd / set_lr draw, random adoption), so it is not bit-identical. `claude_agent_no_ckpt` gets races
+(a race forks from the current state; it is not checkpoint access). New unscored diagnostic `scripted_pilot_best_short`:
+`scripted_pilot_best` + a fixed 90,000 examples charged at the 15% decision through the same `_charge_discard` mechanism
+(isolates the cost of exploration). `claude_tuned_start` kept.
+
+**Logging.** Agent-log schema unchanged (+ optional `race` field); the race result is in `probes` of the multi-round record;
+discarded compute in `probe_compute`. `is_default` true only for exact `{"type":"continue"}`; `adopt_race` (any index) is
+non-default. Run records gain `races` and `race_discarded`.
+
+**Hypothesis.** Given a paired multi-epoch race, Claude tests at least one question the pilot leaves open (e.g. wd 0.1 vs
+0.05 under cutout 16 / ls 0.2, a lower ls late, cutout off for the tail) in ≥ 6/10 seeds, and adopts the winner.
+
+**Predictions** (validation, 10 paired seeds, `claude_agent`):
+- races in ≥ 6/10 seeds;
+- `claude − scripted_pilot_best` in [+0.05, +0.15] pp;
+- non-default fraction ≥ 0.4;
+- `claude − frozen` ≥ v8's +0.63 pp;
+- `scripted_pilot_best_short − scripted_pilot_best` ≈ −0.05 to 0 pp (cost of 90k fewer main-line examples).
+
+**Negative outcomes, reported as such.** (a) Claude never races. (b) Races run, but the discarded compute costs more than the
+information gains (`claude < scripted_pilot_best`).
+
+**Execution (DSI Slurm, `--constraint=a100`; single jobs `--qos=protected`, arrays on `general`).** Archive v8 →
+`results/v8_previous/`; `smoke_v9` (seed 1000 → `results/smoke_v9/`: no-race bit-identity vs v8 frozen and pilot-v2
+seed-1000 argmax row; identical batches in both branches; adopt == main-line apply + H epochs; charging, compression,
+cap and `compute_used` ≤ budget; a scripted race decision parses through the Claude policy, plus a real Claude run);
+delete stale ckpt/runs/agent_logs/diagnostics; `seeds.sbatch` 0–9; `post` (100/100 reloads CUDA+CPU, required arms first,
+max `compute_used` ≤ 1,350,000); REPORT v9 row.

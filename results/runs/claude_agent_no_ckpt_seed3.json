@@ -554,6 +554,8 @@
    "type": "continue"
   }
  ],
- "created": 1795822434.3452597,
+ "created": 1795829491.0998147,
+ "races": [],
+ "race_discarded": 0,
  "decision_log": "results/agent_logs/claude_agent_no_ckpt_seed3.jsonl"
 }

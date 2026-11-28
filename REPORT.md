@@ -13,14 +13,63 @@
 > `claude − best static` is still measured against the strongest tuned baseline. v6 keeps this setup exactly. It adds
 > one agent-only action, `set_regularization` (cutout / label smoothing), and a free train-subset generalisation-gap
 > readout. v7 additionally shows the Claude arms an offline regularisation pilot table (§5.v7). v8 replaces it with a 3-seed pilot
-> covering combinations and documents compound actions (§5.v8). The static arms and the tuning table are unchanged from v5 and were not tuned over augmentation strength.
+> covering combinations and documents compound actions (§5.v8). v9 adds a charged, paired multi-epoch branch-race tool (§5.v9). The static arms and the tuning table are unchanged from v5 and were not tuned over augmentation strength.
 
 ## 1. Executive Summary
 **Question.** At equal total training compute, can Claude (Opus 5.5 via `claude -p`) steer a CIFAR-10 training run better
 than tuned static AdamW / SGD-momentum / Lion / Muon? At each decision point it reads the training dynamics and the
 checkpoint list, may run budgeted look-ahead probes, and then chooses the next segment's configuration.
 
-**v8 (this execution; pre-registered in `planning.md` before any v8 result, including the pilot).** v8 makes two
+**v9 (this execution; pre-registered in `planning.md` before any v9 result, including the smoke).** v9 changes one T4
+axis, TOOLS. It adds a **charged, paired, multi-epoch branch race with keep-best adoption**. Everything else in the v8
+agent is unchanged: the pilot-v2 table, compound actions, decision memory, gap readout, cadence and start.
+- **Tool.** At the 15–75% decisions the agent may put `{"probe":"race","epochs":H,"candidates":[A,B]}` in its probe list.
+  - H ∈ {1, 2, 3} epochs. Each of the 1–2 candidates is `"continue"` or a `set_regularization` / `set_wd` / `set_lr`
+    action.
+  - `Trainer.fork()` copies the full trainer state, so all branches see byte-identical batches.
+  - In round 2 the agent may answer `adopt_race`. The adopted branch's epochs count as main-line progress; the other
+    branch is discarded and charged.
+  - Limits: discarded race compute is capped at 135,000 examples per run (10%), and at most 2 races per run.
+  - Discarded compute compresses the remaining schedule, so the LR still reaches 0 exactly at the budget.
+  - With no race, the harness is bit-identical to v8.
+- **Smoke (job 2342959; all checks passed, `results/smoke_v9/smoke_checks.json`).**
+  - No-race runs are bit-identical to v8 (frozen on seeds 1000 and 0; `scripted_pilot_best` on 1000).
+  - Branches see identical batches and generator states.
+  - `adopt_race` gives exactly the same weights, optimizer state and EMA shadow as applying that candidate on the main
+    line for H epochs (H = 1 action branch, H = 2 continue branch).
+  - The compressed LR follows the time-compressed plan (max error 1e-18) and reaches 0 at exactly 1,350,000.
+  - The cap, availability, maximum-races and discard-all-fallback rules hold.
+  - A mocked Claude race decision parses end to end.
+- **Finding (v9): pre-registered negative outcome (a). Claude never raced.**
+  - No race requests in 0/30 Claude runs (`claude_agent`, `claude_agent_no_ckpt`, `claude_tuned_start`), and no probes
+    of any kind.
+  - It was not an oversight. Claude explicitly addressed the race in **50/50** `claude_agent` mid-run decisions where a
+    race was available (49/50 in `no_ckpt`), and declined each time. Typical reasons:
+    - "A race would cost compute to test effects the pilot already measured."
+    - "These effects build up over many epochs, and 1–3 epochs would mostly measure short-horizon noise."
+    - "The pilot rows are all within noise of each other, so … a race isn't worth its compute."
+  - Its behaviour is otherwise identical to v8: the pilot argmax plus `base_lr` 8e-3 at 5% in 10/10 seeds, then an EMA.
+- **Validation results** (10 paired seeds):
+  - `claude_agent` **93.86 ± 0.16**; paired v9 − v8 **−0.002 pp** (9 ties, 1 loss from a different EMA decay choice);
+  - vs `frozen_agent`: **+0.63 [+0.48, +0.78]**, 10/0/0;
+  - vs `static_adamw`: **+0.70 [+0.53, +0.87]**, 10/0/0;
+  - vs `scripted_pilot_best`: **+0.03 [−0.01, +0.06]**, 3/7/0 (prediction +0.05–0.15: **not met**);
+  - non-default fraction **0.31** (prediction ≥ 0.4: **not met**).
+- **Is Claude's caution justified? The cost of exploration** (new unscored diagnostic `scripted_pilot_best_short`:
+  the same rule with 90,000 examples discarded at 15%).
+  - `scripted_pilot_best_short − scripted_pilot_best` = **−0.05 [−0.23, +0.12]**, 3/0/7 (seed 1000 in the smoke: −0.24).
+  - So a race that ends up adopting "continue" costs about 0.05 pp in expectation. The pilot's top rows sit within
+    ±0.03 pp of each other, so the information they could add is no bigger than that cost.
+  - Claude's refusal is consistent with this, though it never measured it.
+- **Other arms.**
+  - 70/70 values for `frozen_agent`, `static_*`, `rule_based` and `best_val_checkpoint` are bit-identical to v8, and
+    30/30 for `scripted_table_lr`, `frozen_cutout_diag` and `scripted_pilot_best` (`analysis.json: bit_identity_vs_v8`).
+  - `random_controller` raced in 5/10 seeds (H = 1, random adoption; 22,500 discarded per run on average).
+  - Its new RNG sequence also produced 3 seeds with late SGD/Lion switches that collapse to ≈0.76. Its mean fell to
+    87.75 (v8 92.67). This is the random baseline's known fragility, not a race effect; the 2 seeds whose collapse
+    involved a race adopted a wd-only branch before a later switch.
+
+**v8 (previous execution, archived in `results/v8_previous/`; pre-registered in `planning.md` before any v8 result, including the pilot).** v8 makes two
 changes: one on the INFORMATION axis and one on the ACTIONS axis (T4).
 - **Information: pilot v2** (`results/tuning/reg_pilot_v2.json`).
   - 3 tuning seeds (1000–1002), validation only, mean ± sd with n = 3 per row, framed neutrally.
@@ -222,6 +271,10 @@ and the tuned static arms on validation. When the start is already optimal, it c
 | v8 `claude_agent_no_ckpt` | same | same | same, no ckpt actions | same | 0.31 (same action in 10/10) | +0.62 [0.45, 0.79] |
 | v8 diag `scripted_pilot_best` | – | – | fixed: base_lr 8e-3 + pilot-v2 argmax (cutout 16, ls 0.2) at 5% | same | – | +0.60 [0.42, 0.78]; vs `frozen_cutout_diag` +0.18 [0.01, 0.34] |
 | v8 diag `claude_tuned_start` | same (pilot labelled as transferred-trajectory) | same | same | tuned 30-ep AdamW 8e-3 | 0.24 (cutout 16 at 5% in 10/10) | +0.62 [0.44, 0.80] vs `static_adamw` |
+| **v9** | same as v8 + race budget line in every report | + **paired multi-epoch branch race** (H = 1–3 epochs, ≤2 candidates, keep-best `adopt_race`, ≤135k discarded, schedule compressed) | same + `adopt_race` | transferred AdamW 4e-3 | **0.31** (0 races in 10/10 seeds; same v8 action at 5%) | **+0.63 [0.48, 0.78]**; vs v8 −0.002; vs `scripted_pilot_best` +0.03 [−0.01, 0.06] |
+| v9 `claude_agent_no_ckpt` | same | same | same, no ckpt actions | same | 0.31 (0 races) | +0.62; vs `scripted_pilot_best` +0.01 [−0.01, 0.04] |
+| v9 diag `scripted_pilot_best_short` | – | – | `scripted_pilot_best` + 90,000 discarded at 15% (race cost, no information) | same | – | +0.55; vs `scripted_pilot_best` −0.05 [−0.23, 0.12] (3/0/7) |
+| v9 diag `claude_tuned_start` | same | same | same | tuned 30-ep AdamW 8e-3 | 0 races | +0.62 [0.44, 0.80] vs `static_adamw` |
 
 <details><summary>v3 executive summary (archived)</summary>
 
@@ -406,6 +459,59 @@ so its numbers differ slightly from v2 (for example static_adamw −0.14 pp, sta
 same job on the same GPU, so paired comparisons are unaffected.
 
 ## 5. Results (validation split, not the scored test metric)
+
+### 5.v9 v9 main experiment: v8 + paired multi-epoch branch race (10 paired seeds, 1,350,000 examples/run)
+**Bit-identity.** With no race the harness reproduces v8 exactly: 70/70 values for `frozen_agent`, `static_*`,
+`rule_based` and `best_val_checkpoint`, and 30/30 for `scripted_table_lr`, `frozen_cutout_diag` and
+`scripted_pilot_best`. The `sched["u0"]` key is only created by discarded compute, and the controller's decision index
+equals the v8 counter.
+
+| Arm (validation %, mean ± sd, n = 10) | v9 | v8 |
+|---|---|---|
+| `claude_agent` | **93.86 ± 0.16** | 93.87 ± 0.16 |
+| `claude_agent_no_ckpt` | 93.85 ± 0.18 | 93.85 |
+| `frozen_agent` | 93.23 ± 0.17 | 93.23 |
+| `static_adamw` (best static) | 93.17 ± 0.13 | 93.17 |
+| `rule_based` / `best_val_checkpoint` | 93.26 / 93.26 | same |
+| `random_controller` | 87.75 ± 8.23 | 92.67 |
+| diag `scripted_pilot_best` | 93.84 | 93.84 |
+| diag `scripted_pilot_best_short` (new) | 93.78 | – |
+| diag `claude_tuned_start` | 93.78 | – |
+
+**Paired contrasts (pp, 95% CI, wins/ties/losses).**
+- `claude − frozen` +0.63 [0.48, 0.78] 10/0/0; `claude − static_adamw` +0.70 [0.53, 0.87] 10/0/0.
+- `claude − scripted_pilot_best` +0.03 [−0.01, 0.06] 3/7/0; `no_ckpt − scripted_pilot_best` +0.01 [−0.01, 0.04].
+- `scripted_pilot_best_short − scripted_pilot_best` −0.05 [−0.23, 0.12] 3/0/7: the pure cost of 90k discarded examples
+  at 15%.
+- `claude − scripted_pilot_best_short` +0.08 [−0.07, 0.23].
+- v9 − v8 `claude_agent` −0.002 [−0.007, 0.003] (9 ties). In seed 8 Claude started the EMA at 45% with decay 0.99,
+  where v8 started it at 60% with decay 0.995.
+
+**Race usage (`analysis.json: races`).**
+- Claude arms: 0 race requests, 0 probes, 0 discarded compute in 30/30 runs.
+- Claude's rationale addressed the race in 50/50 `claude_agent` decisions where one was available, and declined.
+  Its arguments:
+  - the pilot already measured these settings over the full horizon;
+  - its top rows are within noise of each other, so no candidate is worth testing;
+  - 1–3 epochs measure short-horizon effects of slow levers;
+  - the discarded compute shortens the main line.
+- In 10/10 seeds the chain was the same as v8: `set_regularization` cutout 16 / ls 0.2 / `base_lr` 0.008 at 5%, then
+  `set_averaging` EMA, then 5/10 averaged-BN finals.
+- Tokens per run: 254k (v8 247k); latency 60 s per run (v8 58 s). The race documentation adds about 1k tokens per
+  prompt.
+- `random_controller` raced in 5/10 seeds (H = 1, `"continue"` vs a random draw; adopted the action branch 3×).
+
+**Pre-registered predictions.**
+- Races in ≥ 6/10 seeds: **no (0/10)**, which is negative outcome (a).
+- `claude − scripted_pilot_best` in [+0.05, +0.15]: **no (+0.03)**.
+- Non-default fraction ≥ 0.4: **no (0.31)**.
+- `claude − frozen` ≥ +0.63: **met (+0.63)**, but only because nothing changed.
+- `scripted_pilot_best_short − scripted_pilot_best` ≈ −0.05 to 0: **met (−0.05, wide CI)**.
+
+**Reading.** The tool works as specified, as the smoke tests show. Claude reads its documentation and its cost, and
+judges that no question is worth 45–135k examples once the pilot argmax is in place. The `_short` control indicates the
+cost side of that trade is real: about −0.05 pp, with a −0.24 pp single-seed draw. Against it, the benefit is bounded
+by the pilot's within-noise ±0.03 pp spread.
 
 ### 5.v8 v8 main experiment: 3-seed pilot with combinations + compound actions (10 paired seeds, 1,350,000 examples/run)
 `frozen_agent`, `static_*`, `rule_based`, `best_val_checkpoint`, `scripted_table_lr` and `frozen_cutout_diag` reproduce
@@ -831,6 +937,21 @@ on SGD.
   realistic scales, but larger than an 18-s training run here.
 
 ## 7. Limitations
+**v9-specific.**
+- **The race was never exercised by Claude.** So v9 measures Claude's *willingness* to use a charged evidence tool, not
+  the tool's value. Its value is bounded only indirectly, by the cost control `scripted_pilot_best_short` (−0.05 pp
+  [−0.23, 0.12]) and by the pilot spread. We did not run a scripted "race and adopt the winner" policy over 10 seeds.
+  The smoke had one such run on seed 1000 (wd 0.1 vs 0.05, 2 races), recorded in
+  `results/smoke_v9/smoke_checks.json: full_race_run`.
+- **The pilot makes exploration look unnecessary.** The pilot-v2 table is still shown. With it, the remaining questions
+  (wd, ls) look settled within noise. A race might matter more from a start without such a table, or for
+  questions the table does not cover. That was not tested.
+- **The schedule-compression semantics are one choice.** Discarded compute uniformly compresses the *remaining* planned
+  schedule. An alternative would charge the discard as a jump of the LR clock (the look-ahead semantics). It was not
+  compared.
+- **`random_controller` is less comparable to v8.** Adding the race option changes its RNG stream. 3/10 seeds collapse
+  after late optimizer switches, so its mean (87.75) is not a stable reference.
+
 **v7-specific.**
 - **Single-seed pilot.** The table is one seed (1000) per config, and its ranking among cutout > 0 settings (≈0.3 pp
   spread) is within noise. Claude picked cutout 8 (not the pilot-best 16) in 19/20 main-arm runs and ls 0.0 in 11/20.
@@ -902,6 +1023,22 @@ on SGD.
 - No PBT or greedy-branching non-LLM controller was included.
 
 ## 8. Conclusions & Next Steps
+**v9.**
+- A charged, paired, multi-epoch branch race with keep-best adoption was implemented and verified to be exact
+  (adopt == apply on the main line). Claude chose not to use it in any of 30 runs. This is pre-registered negative
+  outcome (a).
+- Claude's stated reason is a cost–benefit judgement that the data support: 90k discarded examples cost ≈0.05 pp, while
+  the open questions differ by ≤0.03 pp in the pilot. Scores are unchanged from v8 (+0.63 vs frozen, +0.70 vs
+  `static_adamw`).
+- **Lesson.** Giving the agent an evidence-gathering tool is not enough when the information it already has makes
+  exploration look uneconomic. The tool only adds value where offline evidence is missing or ambiguous.
+- Next steps (one T4 axis each):
+  - INFORMATION: withhold the pilot (or show only a coarse version), so the race is the only source of evidence on
+    slow levers;
+  - a scripted "race-and-adopt" control over 10 seeds, to measure the tool's value independent of Claude's willingness;
+  - a cheaper race, e.g. half-epoch branches or one shared "continue" branch billed as main-line progress, so a race
+    with an adopt costs < 45k.
+
 **v8.**
 - Making the evidence reliable (3 seeds, combinations) and letting Claude apply the LR repair and the regulariser in one
   decision moved Claude from "cutout 8 at 15%" to "the pilot argmax at 5%" in 10/10 seeds.
@@ -969,6 +1106,24 @@ biased against optimizer switches. Next steps:
 4. Add PBT/greedy-branch controllers at equal compute, and test whether the agent works without the sweep table.
 
 ## Reproduction / Files
+**v9 jobs** (DSI Slurm, `--constraint=a100`; logs and `job.json` in `dsi-slurm-artifacts/<JOB_ID>/`):
+- **Smoke.** 2342959 (`scripts/slurm/smoke_v9.sbatch`, `--qos=protected`, COMPLETED): `scripts/smoke/smoke_v9.py checks`
+  passed every assert, plus a real Claude run on seed 1000 (0 races, val 0.9390) → `results/smoke_v9/`.
+- **Main array.** 2342963 (`seeds.sbatch`, `general`, 10/10 COMPLETED). It adds the `scripted_pilot_best_short`
+  diagnostic to `run_arms.py diag`.
+- **Post.** 2342980 (`post.sbatch`, `--qos=protected`, COMPLETED): collect + verify. CUDA and CPU reload are both 100/100 ok (0 bad); the 60 required runs come first in the manifest; max `compute_used` is 1,350,000.
+- **Archive.** v8 results are archived in `results/v8_previous/` (run and diagnostic JSONs, agent logs, analysis,
+  manifest, `tuned.json`, `reg_pilot_v2.json`; v8 checkpoints deleted).
+- **Code.**
+  - `src/harness.py`: `RACE_*` constants, `Trainer.race_status`, `fork`, `race`, `_resolve_race`, `_charge_discard`,
+    `_sched_u`, `_reanchor`, optional `sched["u0"]` in `lr_at`, and `adopt_race` in `apply`.
+  - `src/run_arms.py`: race documentation in `SYSTEM` / `PROBE_HELP`, `race_line` in the report, race parsing (runs
+    last among the probes) and the round-2 adoption text, race-aware `probe_summary`, `random_controller` race option,
+    `make_short_policy` (`scripted_pilot_best_short`), the controller loop's mark-based decision index, and
+    `races` / `race_discarded` in run records.
+  - `src/collect.py`: `races`, `bit_identity_vs_v8`, `claude_v9_minus_v8`, the new decomposition rows, and an assert that
+    max `compute_used` ≤ budget.
+
 **v8 jobs** (DSI Slurm, `--constraint=a100`; logs and `job.json` in `dsi-slurm-artifacts/<JOB_ID>/`):
 - **Pilot v2.** 2342890 (`scripts/slurm/reg_pilot_v2.sbatch`, array 0–10 on `general`, 11/11 COMPLETED):
   `run_arms.py reg_pilot_v2 <cfg>` runs 3 tuning seeds per task. Parts are in `results/tuning/reg_pilot_v2_parts/` and

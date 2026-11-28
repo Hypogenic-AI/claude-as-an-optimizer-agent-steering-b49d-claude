@@ -3,7 +3,7 @@
  "seed": 7,
  "checkpoint": "results/diagnostics/ckpt/claude_tuned_start_seed7.pt",
  "compute_used": 1350000,
- "val_acc": 0.9351999759674072,
+ "val_acc": 0.9357999563217163,
  "history": [
   {
    "compute": 45000,
@@ -529,10 +529,7 @@
   },
   {
    "compute": 405000,
-   "type": "set_averaging",
-   "mode": "ema",
-   "every": 1,
-   "decay": 0.998
+   "type": "continue"
   },
   {
    "compute": 607500,
@@ -540,7 +537,10 @@
   },
   {
    "compute": 810000,
-   "type": "continue"
+   "type": "set_averaging",
+   "mode": "ema",
+   "every": 1,
+   "decay": 0.995
   },
   {
    "compute": 1012500,
@@ -551,7 +551,9 @@
    "type": "continue"
   }
  ],
- "created": 1795823404.8085349,
+ "created": 1795830228.4265373,
+ "races": [],
+ "race_discarded": 0,
  "decision_log": "results/diagnostics/agent_logs/claude_tuned_start_seed7.jsonl",
  "start": {
   "family": "adamw",

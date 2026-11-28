@@ -90,6 +90,7 @@ def main():
     ma = [e["arm"] for e in manifest["runs"]]
     nreq = sum(a in REQUIRED for a in ma)
     assert all(a in REQUIRED for a in ma[:nreq]), "required arms must come first in the manifest"
+    assert max(e["compute_used"] for e in manifest["runs"]) <= H.BUDGET, "compute_used exceeds the budget"   # v9
     json.dump(manifest, open("results/cifar10_runs.json", "w"), indent=1)
 
     an = dict(note="VALIDATION split (5k carved from train) only; test accuracy is measured by the external scorer.",
@@ -276,7 +277,8 @@ def main():
                     mid_gap_acc_pp=round(float(np.mean([g(s, mid(s)) for s in ss])), 3),
                     final_train_eval_acc=round(100 * float(np.mean([rdict[(arm, s)]["history"][-1]["train_eval_acc"] for s in ss])), 3))
     an["generalisation_gap"] = {a: gap_stats(a, allr) for a in ["frozen_agent", "static_adamw", "claude_agent",
-                                                                  "scripted_table_lr", "frozen_cutout_diag", "scripted_pilot_best"]
+                                                                  "scripted_table_lr", "frozen_cutout_diag", "scripted_pilot_best",
+                                                                  "scripted_pilot_best_short"]
                                  if gap_stats(a, allr)}
     dec = {}
     for a, b in [("claude_agent", "frozen_agent"), ("claude_agent", "scripted_table_lr"), ("claude_agent", "frozen_cutout_diag"),
@@ -287,11 +289,74 @@ def main():
                  # v8: information vs judgement (scripted_pilot_best = base_lr 8e-3 + pilot-v2 argmax at 5%, final current)
                  ("claude_agent", "scripted_pilot_best"), ("scripted_pilot_best", "frozen_cutout_diag"),
                  ("scripted_pilot_best", "frozen_agent"), ("scripted_pilot_best", "static_adamw"),
-                 ("claude_agent_no_ckpt", "scripted_pilot_best")]:
+                 ("claude_agent_no_ckpt", "scripted_pilot_best"),
+                 # v9: tool value beyond the table, and the pure cost of 90k discarded examples
+                 ("scripted_pilot_best_short", "scripted_pilot_best"), ("claude_agent", "scripted_pilot_best_short"),
+                 ("claude_agent_no_ckpt", "scripted_pilot_best_short")]:
         ss = [s for s in seeds if (a, s) in allr and (b, s) in allr]
         if len(ss) >= 2:
             dec[f"{a} - {b}"] = paired(a, b, allr, ss)
     an["decomposition"] = dec
+
+    # v9: branch-race usage (per run records `races`; agent logs carry the race result in `probes` and `race`)
+    def race_block(arm, rdict, log_glob=None):
+        per = []
+        for s in seeds:
+            if (arm, s) not in rdict:
+                continue
+            r = rdict[(arm, s)]
+            rs = r.get("races") or []
+            per.append(dict(seed=s, n_races=len(rs), discarded=int(r.get("race_discarded", 0)),
+                            races=[dict(frac=round(x["at_compute"] / H.BUDGET, 3), epochs=x["epochs"], candidates=x["candidates"],
+                                        adopted=x["adopted"], discarded=x["discarded"], branch_val_acc=x["branch_val_acc"],
+                                        main_line_val_acc_before=x["main_line_val_acc_before"], note=x.get("note"))
+                                   for x in rs],
+                            gain_vs_scripted_pilot_best_pp=round(100 * (r["val_acc"] - allr[("scripted_pilot_best", s)]["val_acc"]), 3)
+                            if ("scripted_pilot_best", s) in allr else None))
+        if not per:
+            return None
+        rows = [json.loads(l) for f in sorted(glob.glob(log_glob)) for l in open(f)] if log_glob else []
+        req = [pr for r_ in rows for pr in r_.get("probes", []) if pr.get("type") == "race"]
+        allr_ = [x for p in per for x in p["races"]]
+        adopted_action = [x for x in allr_ if x["adopted"] is not None and x["candidates"][x["adopted"]] != "continue"]
+        grp = lambda sel: (lambda g: dict(n=len(g), mean=round(float(np.mean(g)), 3) if g else None))(
+            [p["gain_vs_scripted_pilot_best_pp"] for p in per if sel(p) and p["gain_vs_scripted_pilot_best_pp"] is not None])
+        return dict(n_seeds=len(per), n_seeds_with_race=sum(p["n_races"] > 0 for p in per), n_races=len(allr_),
+                    race_requests_in_logs=len(req), refused_requests=sum("error" in pr for pr in req),
+                    refusal_reasons=sorted({pr["error"] for pr in req if "error" in pr}),
+                    n_adopted=sum(x["adopted"] is not None for x in allr_), n_adopted_action_branch=len(adopted_action),
+                    n_discard_all=sum(x["adopted"] is None for x in allr_),
+                    epochs_hist={str(h): sum(x["epochs"] == h for x in allr_) for h in H.RACE_EPOCHS},
+                    fracs=sorted(x["frac"] for x in allr_),
+                    mean_discarded_per_run=round(float(np.mean([p["discarded"] for p in per])), 1),
+                    max_discarded=max(p["discarded"] for p in per),
+                    adopted_branch_won=sum(x["adopted"] is not None and x["branch_val_acc"][x["adopted"]] == max(x["branch_val_acc"]) for x in allr_),
+                    gain_vs_scripted_pilot_best_by_group=dict(raced=grp(lambda p: p["n_races"] > 0), no_race=grp(lambda p: p["n_races"] == 0)),
+                    per_seed=per)
+    an["races"] = {a: race_block(a, runs, g) for a, g in [
+        ("claude_agent", "results/agent_logs/claude_agent_seed*.jsonl"),
+        ("claude_agent_no_ckpt", "results/agent_logs/claude_agent_no_ckpt_seed*.jsonl"),
+        ("random_controller", None)]}
+    if tsr_:
+        an["races"]["claude_tuned_start"] = race_block("claude_tuned_start", tsr_, "results/diagnostics/agent_logs/claude_tuned_start_seed*.jsonl")
+    an["races"] = {k: v for k, v in an["races"].items() if v}
+    # v9: arms that must be bit-identical to v8 (no race possible)
+    v8r = load("results/v8_previous/runs") if os.path.isdir("results/v8_previous/runs") else {}
+    v8d = load("results/v8_previous/diagnostics") if os.path.isdir("results/v8_previous/diagnostics") else {}
+    if v8r:
+        bi = {}
+        for arm in ["frozen_agent", "static_adamw", "static_sgd_momentum", "static_lion", "static_muon", "rule_based",
+                    "best_val_checkpoint"]:
+            ss = [s for s in seeds if (arm, s) in runs and (arm, s) in v8r]
+            bi[arm] = dict(n=len(ss), identical=sum(runs[(arm, s)]["val_acc"] == v8r[(arm, s)]["val_acc"] for s in ss))
+        for arm in ["scripted_table_lr", "frozen_cutout_diag", "scripted_pilot_best"]:
+            ss = [s for s in seeds if (arm, s) in (dg or {}) and (arm, s) in v8d]
+            bi[arm] = dict(n=len(ss), identical=sum(dg[(arm, s)]["val_acc"] == v8d[(arm, s)]["val_acc"] for s in ss))
+        an["bit_identity_vs_v8"] = bi
+        tmp = {**{(a + "_v8", s): v for (a, s), v in v8r.items()}, **runs}
+        ss = [s for s in seeds if ("claude_agent", s) in runs and ("claude_agent_v8", s) in tmp]
+        if len(ss) >= 2:
+            an["claude_v9_minus_v8"] = paired("claude_agent", "claude_agent_v8", tmp, ss)
     # v7: offline regularisation pilot shown to Claude (tuning seed 1000, validation only)
     if os.path.exists("results/tuning/reg_pilot_v2.json"):     # v8: 3-seed pilot with combinations (shown to Claude in v8)
         rp2 = json.load(open("results/tuning/reg_pilot_v2.json"))
@@ -310,11 +375,11 @@ def main():
                                                                          "val_loss", "final_acc_gap")} for r in rp["runs"]])
 
     # v5: comparison with archived v3 (15 ep, flip-only TTA, tuned start) and v4 (30 ep, 6-view TTA, tuned start) runs
-    prev = {v: json.load(open(f"results/{v}_previous/analysis.json")) for v in ("v3", "v4", "v5", "v6", "v7")
+    prev = {v: json.load(open(f"results/{v}_previous/analysis.json")) for v in ("v3", "v4", "v5", "v6", "v7", "v8")
             if os.path.exists(f"results/{v}_previous/analysis.json")}
     if prev:
         cur = dict(arms=an["arms"], paired_vs_claude=an["paired_vs_claude"], actions=an["actions"])
-        allv = {**prev, "v8": cur}
+        allv = {**prev, "v9": cur}
         an["versions"] = dict(
             note="validation means (pp). v3: 675k budget, flip-only TTA, start = tuned 15-ep optimum; v4: 1.35M budget, "
                  "6-view TTA, start = tuned 30-ep optimum (AdamW 8e-3); v5: 1.35M budget, 4-view TTA, 8 decisions, "
@@ -322,7 +387,7 @@ def main():
                  "(cutout / label smoothing) action + free train-subset generalisation-gap readout; v7: v6 + offline regularisation "
                  "pilot table (seed 1000, validation) in the Claude prompt; v8: v7 with the pilot replaced by a 3-seed pilot "
                  "with combinations (cutout x ls, wd) applied as one compound action at 5%, compound actions documented in the "
-                 "prompt, end_frac sentence.",
+                 "prompt, end_frac sentence; v9: v8 + charged paired multi-epoch branch race with keep-best adoption.",
             arms={a: {v: allv[v]["arms"].get(a, {}).get("mean") for v in allv} for a in ARM_ORDER},
             claude_vs_frozen_pp={v: (allv[v]["paired_vs_claude"].get("frozen_agent") or {}).get("mean_pp") for v in allv},
             nondefault_fraction={v: allv[v]["actions"]["claude_agent"].get("nondefault_fraction") for v in allv})

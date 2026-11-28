@@ -523,8 +523,7 @@
    "cutout": 16,
    "label_smoothing": 0.2,
    "base_lr": 0.008,
-   "lr_now": 0.007728813559322034,
-   "wd": 0.05
+   "lr_now": 0.007728813559322034
   },
   {
    "compute": 202500,
@@ -554,6 +553,8 @@
    "type": "continue"
   }
  ],
- "created": 1795822447.7742918,
+ "created": 1795829521.1602871,
+ "races": [],
+ "race_discarded": 0,
  "decision_log": "results/agent_logs/claude_agent_seed0.jsonl"
 }
