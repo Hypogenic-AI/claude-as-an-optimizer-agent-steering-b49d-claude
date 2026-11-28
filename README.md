@@ -5,7 +5,20 @@ training better than tuned static optimizers at equal total compute. It sees cur
 and can switch optimizers, change LR/WD/schedule, roll back or branch, average checkpoints, stop, and run probes.
 Full details are in [REPORT.md](REPORT.md).
 
-## Key findings (5k validation split; test accuracy is measured by the external scorer). This is the v7 run, with all checkpoints regenerated.
+## Key findings (5k validation split; test accuracy is measured by the external scorer). This is the v8 run, with all checkpoints regenerated.
+- **v8 changes two things in v7.**
+  - The pilot table becomes a **3-seed pilot covering combinations** (11 configs, mean ± sd).
+  - The prompt documents **compound actions**: LR, wd and regularisation in one decision.
+  - Every non-Claude arm except `random_controller` is bit-identical to v7.
+- **Claude applies the pilot argmax at the first decision.** That is `set_regularization` cutout 16, ls 0.2,
+  base_lr 0.008 at 5%, in **10/10 seeds** (v7: cutout 8 at 15%).
+- **Validation results.** 93.87:
+  - **+0.63 pp vs frozen** [0.48, 0.78];
+  - **+0.70 vs `static_adamw`** [0.53, 0.87], 10/10;
+  - +0.12 [0.01, 0.23] paired over v7 Claude;
+  - non-default fraction 0.31.
+- **The gain comes from the information.** The scripted rule "pilot argmax at 5%" (`scripted_pilot_best`) reaches 93.84.
+  Claude is only +0.03 above it, from its EMA final.
 - **v7 adds one piece of information to v6.** It is a pre-computed, validation-only **regularisation pilot table**
   (tuning seed 1000, 9 configs of cutout / label smoothing / timing, full 30-epoch horizon). It is shown neutrally in
   every Claude prompt. Actions, tools, start, budget and cadence are unchanged, and every non-Claude arm is
@@ -63,7 +76,9 @@ sbatch --chdir=$PWD scripts/slurm/tune.sbatch            # LR sweeps -> results/
 sbatch --chdir=$PWD scripts/slurm/tune_merge.sbatch      # -> results/tuning/tuned.json
 sbatch --chdir=$PWD --qos=protected scripts/slurm/reg_pilot.sbatch  # v7 regularisation pilot (seed 1000, val) -> results/tuning/reg_pilot.json
 sbatch --chdir=$PWD --qos=protected scripts/slurm/smoke_v7.sbatch   # v7 smoke checks (seed 1000) -> results/smoke_v7
-sbatch --chdir=$PWD scripts/slurm/seeds.sbatch           # 10 arms x 10 seeds (+ scripted_table_lr, frozen_cutout_diag, claude_tuned_start diagnostics) -> results/ckpt, runs, agent_logs, diagnostics
+sbatch --chdir=$PWD scripts/slurm/reg_pilot_v2.sbatch    # v8 pilot v2: 11 configs x tuning seeds 1000-1002 (array, val) -> results/tuning/reg_pilot_v2.json
+sbatch --chdir=$PWD --qos=protected scripts/slurm/smoke_v8.sbatch   # v8 smoke checks (seed 1000) -> results/smoke_v8
+sbatch --chdir=$PWD scripts/slurm/seeds.sbatch           # 10 arms x 10 seeds (+ scripted_table_lr, frozen_cutout_diag, scripted_pilot_best, claude_tuned_start diagnostics) -> results/ckpt, runs, agent_logs, diagnostics
 sbatch --chdir=$PWD scripts/slurm/misspec.sbatch         # D2a SGD lr 0.02 start -> results/misspec
 sbatch --chdir=$PWD scripts/slurm/misspec_adamw_default.sbatch   # D2b -> results/misspec_adamw_default
 sbatch --chdir=$PWD scripts/slurm/post.sbatch            # collect.py (manifest, analysis, figures) + verify_ckpts.py

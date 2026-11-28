@@ -1,0 +1,135 @@
+{
+ "n_rows": 8,
+ "actions": [
+  {
+   "type": "set_regularization",
+   "cutout": 16,
+   "label_smoothing": 0.2,
+   "base_lr": 0.008,
+   "lr_now": 0.007728813559322034,
+   "wd": 0.05
+  },
+  {
+   "type": "continue"
+  },
+  {
+   "type": "continue"
+  },
+  {
+   "type": "set_averaging",
+   "mode": "ema",
+   "every": 1,
+   "decay": 0.995
+  },
+  {
+   "type": "continue"
+  },
+  {
+   "type": "continue"
+  },
+  {
+   "type": "continue"
+  },
+  {
+   "type": "continue",
+   "final": "current"
+  }
+ ],
+ "nondefault": [
+  true,
+  false,
+  false,
+  true,
+  false,
+  false,
+  false,
+  false
+ ],
+ "pilot_v2_in_prompt": true,
+ "compound_text_in_prompt": true,
+ "parsed": [
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true
+ ],
+ "probes": [
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  []
+ ],
+ "tokens": [
+  27574,
+  28410,
+  29201,
+  30299,
+  31208,
+  32220,
+  33171,
+  34087
+ ],
+ "latency_s": [
+  7.09,
+  6.67,
+  6.33,
+  9.28,
+  6.13,
+  7.07,
+  6.32,
+  9.65
+ ],
+ "compute_used": 1350000,
+ "val_acc": 0.9389999508857727,
+ "events": [
+  {
+   "compute": 67500,
+   "type": "set_regularization",
+   "cutout": 16,
+   "label_smoothing": 0.2,
+   "base_lr": 0.008,
+   "lr_now": 0.007728813559322034,
+   "wd": 0.05
+  },
+  {
+   "compute": 202500,
+   "type": "continue"
+  },
+  {
+   "compute": 405000,
+   "type": "continue"
+  },
+  {
+   "compute": 607500,
+   "type": "set_averaging",
+   "mode": "ema",
+   "every": 1,
+   "decay": 0.995
+  },
+  {
+   "compute": 810000,
+   "type": "continue"
+  },
+  {
+   "compute": 1012500,
+   "type": "continue"
+  },
+  {
+   "compute": 1215000,
+   "type": "continue"
+  }
+ ],
+ "reasons": [
+  "The offline pilot was run on 3 seeds from this exact 5% decision point, and it already answers the main question better than a 40-step look-ahead could. That matters because a look-ahead this short can't measure the effect of regularisation. Raising base_lr to the 30-epoch tuned value of 0.008 is clearly supported. Adding cutout 16 with label smoothing 0.2 is the best-tested combination: 0.9392 \u00b1 0.0011 validation accuracy, against 0.9341 for 0.008 alone and 0.93 or less for the 15-epoch LR we are on now. The pilot also shows that applying regularisation now beats waiting until 15% (0.9385 ...",
+  "The current line already uses the best configuration from the offline pilot: cutout 16 with label smoothing 0.2 and base LR 0.008 scored 0.9392 \u00b1 0.0011, the top row. Validation accuracy is 0.810 at epoch 4.5, which is normal for this stage of a linear-decay run. The generalisation gap is small and stable (about +0.02 accuracy), so there's no sign of overfitting that would justify more regularisation. The pilot rows with higher weight decay (0.1 and 0.2) were run without label smoothing and land within noise of this one, so they don't make a case for changing weight decay. A look-ahead of 4...",
+  "The main line is already running the best setting from the offline pilot: cutout 16, label smoothing 0.2, base LR 0.008 and weight decay 0.05, which scored 0.9392 \u00b1 0.0011. Validation is improving steadily: accuracy went from 0.81 to 0.879 over the last 4.5 epochs and loss from 0.685 to 0.539. The train-minus-validation accuracy gap is +0.042, which is moderate for this stage, so there's no sign of over-regularisation or instability. A 40-step look-ahead can't measure the effect of regularisation, and LR probes this early would be distorted by short-horizon bias, so probe compute would buy ..."
+ ]
+}

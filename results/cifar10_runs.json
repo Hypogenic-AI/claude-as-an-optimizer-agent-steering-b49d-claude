@@ -443,7 +443,7 @@
    "arm": "random_controller",
    "seed": 1,
    "checkpoint": "results/ckpt/random_controller_seed1.pt",
-   "compute_used": 1350000
+   "compute_used": 1345000
   },
   {
    "arm": "random_controller",

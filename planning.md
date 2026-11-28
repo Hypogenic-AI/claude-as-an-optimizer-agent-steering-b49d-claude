@@ -336,3 +336,63 @@ other is that it picks the pilot-optimal value and that value does not transfer 
 4. Delete stale ckpt/runs/agent_logs/diagnostics.
 5. `seeds.sbatch` array 0–9.
 6. `post`: 100/100 reloads, required arms first, `compute_used` ≤ 1,350,000.
+
+## v8 pre-registered (AutoResearch attempt from node a49404a, 2026-11-27; written before any v8 result, incl. the pilot)
+
+**Why.** v7 left `agent_test_accuracy` (0.93928) 0.0007 short. `gain_vs_best_static_ci_low_pp` (+0.022) only just
+clears 0. In all 10 seeds Claude did the same thing: `set_lr base_lr 0.008` at 5%, then `set_regularization` cutout 8
+(ls 0.0 in 7 seeds, 0.2 in 3) at 15%, then an EMA with an averaged-BN final. It chose cutout 8 rather than the pilot's
+top value (16) because, it said, the single-seed pilot cannot rank the cutout > 0 settings. The pilot had no combinations
+and no weight decay. With one action `type` per decision, the regularisation could only start at 15%. Four seeds also
+reserved 5k examples with `end_frac` that they never used.
+
+**Two changes (INFORMATION + ACTIONS, T4).**
+1. INFORMATION: pilot v2 (`results/tuning/reg_pilot_v2.json`; v7 `reg_pilot.json` kept untouched). Tuning seeds
+   **1000, 1001, 1002** (not eval seeds), validation only, offline, not charged. Trajectory: transferred start → ONE
+   compound action at the 5% decision (`base_lr 8e-3` + setting) → final `current`. Grid (11 configs × 3 seeds = 33 runs):
+   cutout ∈ {0, 8, 12, 16} × ls ∈ {0.0, 0.2} at wd 0.05; cutout 16, ls 0.0, wd ∈ {0.1, 0.2}; cutout 8, ls 0.2 applied at
+   15% (v7 timing, reference). Cutout 20 is not in the harness's allowed set, so the set is left unchanged. The prompt
+   shows mean ± sd and n = 3 per row, framed neutrally (no recommendation). The "continue is right when the evidence does
+   not favour a change" sentence, provenance, static table, decision memory and gap readout are unchanged.
+2. ACTIONS: compound actions are documented in the prompt. `Trainer.apply` already honours `base_lr`/`lr_scale`/`lr` and
+   `wd` inside any action type, including `set_regularization` (`frozen_cutout_diag` relies on this). So `harness.py` is
+   unchanged. Example in the prompt: `{"type":"set_regularization","cutout":16,"label_smoothing":0.0,"base_lr":0.008,"wd":0.1}`.
+   `is_default` is unchanged (true only for the exact `{"type":"continue"}`), so a compound action counts as one
+   non-default decision. One neutral factual sentence is added: an `end_frac` reserve is only useful with a
+   `bn: recompute` final.
+
+**Controls.** New unscored diagnostic `scripted_pilot_best` (results/diagnostics/, not in the manifest): transferred
+start → one compound action at 5% = `base_lr 8e-3` + pilot-v2 argmax (by mean val acc, computed from the JSON) → final
+`current`, seeds 0–9. It separates "the information helps" from "Claude's judgement helps". `scripted_table_lr`,
+`frozen_cutout_diag` and `claude_tuned_start` are kept. `random_controller` may now add `wd` (×0.5 / ×2, the existing
+`set_wd` range) to its `set_regularization` draws, so it is not bit-identical to v7. `frozen_agent`, `static_*`,
+`rule_based` and `best_val_checkpoint` are bit-identical to v7.
+
+**Unchanged.** Budget 1,350,000; batch 500; `build_model`; `predict_logits` (4-view TTA); the 45k/5k split (12345);
+seeds 0–9; `START_TRANSFERRED`; `tuned.json`; `DECISION_FRACS`; `MAX_PROBES`; the 40-step cap; compute charging; the
+Claude command/model; the agent-log schema; the arm set and manifest order. `test.pt` is never loaded.
+
+**Hypothesis.** Claude's v7 choices were limited by noisy, narrow evidence, not by its judgement. Given a 3-seed pilot
+with combinations and a way to apply the LR repair and the regularisation together, it will choose a stronger
+regulariser, earlier.
+
+**Predictions** (validation, n = 10 paired seeds, `claude_agent`):
+- In ≥ 8/10 seeds, the regularisation is on by the 5% decision (one compound action), with cutout ≥ 12 or the pilot argmax.
+- `claude − frozen` ≥ v7's +0.51 pp. Expected gain over v7 Claude: about +0.05 to +0.15 pp val.
+- `claude − scripted_pilot_best` ≈ 0 to +0.1 pp (residual ≈ the EMA final).
+- non-default fraction ≈ 0.45 (it falls from 0.54 because two decisions merge), and stays ≥ 0.2.
+- Claude − `static_adamw` CI low rises above v7's.
+
+**Negative outcomes are reported as such.**
+- (a) Claude still picks cutout 8 / ls 0.2 at 15%: the information did not change behaviour.
+- (b) The pilot-best config does not transfer: `scripted_pilot_best` ≤ `frozen_cutout_diag` on validation (10 seeds).
+- (c) Claude adopts the pilot argmax, but `claude_agent` does not beat its v7 mean.
+
+**Execution (DSI Slurm, `--constraint=a100`; single jobs `--qos=protected`, arrays on `general`).**
+1. Archive v7 to `results/v7_previous/`.
+2. `reg_pilot_v2.sbatch` array (11 tasks × 3 seeds).
+3. `smoke_v8` on seed 1000: defaults bit-identical to frozen; the compound action applies the LR rescale, wd and the
+   regularisation from the next step; the pilot-v2 table is in every Claude prompt; a decision parses.
+4. Delete stale ckpt/runs/agent_logs/diagnostics.
+5. `seeds.sbatch` 0–9.
+6. `post`: 100/100 reloads on CPU and CUDA; required arms first; `compute_used` ≤ 1,350,000.

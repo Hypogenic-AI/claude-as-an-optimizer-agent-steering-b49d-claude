@@ -3,7 +3,7 @@
  "seed": 7,
  "checkpoint": "results/diagnostics/ckpt/claude_tuned_start_seed7.pt",
  "compute_used": 1350000,
- "val_acc": 0.9363999962806702,
+ "val_acc": 0.9351999759674072,
  "history": [
   {
    "compute": 45000,
@@ -529,14 +529,14 @@
   },
   {
    "compute": 405000,
-   "type": "continue"
-  },
-  {
-   "compute": 607500,
    "type": "set_averaging",
    "mode": "ema",
    "every": 1,
-   "decay": 0.99
+   "decay": 0.998
+  },
+  {
+   "compute": 607500,
+   "type": "continue"
   },
   {
    "compute": 810000,
@@ -551,7 +551,7 @@
    "type": "continue"
   }
  ],
- "created": 1795817766.9438033,
+ "created": 1795823404.8085349,
  "decision_log": "results/diagnostics/agent_logs/claude_tuned_start_seed7.jsonl",
  "start": {
   "family": "adamw",

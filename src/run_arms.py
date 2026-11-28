@@ -4,6 +4,8 @@ Usage:
   python src/run_arms.py tune                 # LR sweep per optimizer on the validation split (seed 1000)
   python src/run_arms.py seed <SEED>          # all arms for one paired seed
   python src/run_arms.py reg_pilot [IDX,...]  # v7: regularisation pilot on tuning seed 1000 (validation only)
+  python src/run_arms.py reg_pilot_v2 [IDX,...]  # v8: 3-seed pilot with combinations (tuning seeds 1000-1002, validation only)
+  python src/run_arms.py reg_pilot_v2_merge      # v8: merge the per-(config, seed) parts into results/tuning/reg_pilot_v2.json
 """
 import json, os, random, re, subprocess, sys, tempfile, time
 import torch
@@ -20,7 +22,9 @@ MAX_PROBES = 3           # probes per decision point
 OUT = os.environ.get("RESULTS_DIR", "results")   # scored outputs; override only for smoke tests
 LOG = lambda *a: print(*a, flush=True)
 TUNED = os.environ.get("TUNED_PATH", "results/tuning/tuned.json")   # override only for the smoke test
-REG_PILOT = os.environ.get("REG_PILOT_PATH", "results/tuning/reg_pilot.json")   # v7: offline regularisation pilot table
+REG_PILOT_V7 = "results/tuning/reg_pilot.json"                                  # v7 single-seed pilot (kept untouched)
+REG_PILOT_V2 = "results/tuning/reg_pilot_v2.json"                               # v8: 3-seed pilot with combinations
+REG_PILOT = os.environ.get("REG_PILOT_PATH", REG_PILOT_V2)   # v8: the pilot table shown to Claude (v7: REG_PILOT_V7)
 
 
 def run_static(data, seed, fam, lr, wd=None):
@@ -125,8 +129,20 @@ PILOT_GRID = ([dict(cutout=c, label_smoothing=0.2, from_frac=0.05) for c in H.CU
               [dict(cutout=8, label_smoothing=ls, from_frac=0.05) for ls in (0.1, 0.0)])
 
 
+# v8 (pre-registered in planning.md): pilot v2 on tuning seeds 1000-1002 (validation only, not evaluation seeds). Same
+# trajectory, but the regularisation (and optionally wd) is applied in ONE compound action together with base_lr 8e-3 at 5%.
+# cutout 20 is not in the harness's allowed set (H.CUTOUT_SIZES), so the allowed set is left unchanged.
+PILOT_SEEDS = (1000, 1001, 1002)
+PILOT_WD0 = H.DEFAULT_WD["adamw"]
+PILOT_GRID_V2 = ([dict(cutout=c, label_smoothing=ls, wd=PILOT_WD0, from_frac=0.05) for c in (0, 8, 12, 16) for ls in (0.0, 0.2)] +
+                 [dict(cutout=16, label_smoothing=0.0, wd=wd, from_frac=0.05) for wd in (0.1, 0.2)] +
+                 [dict(cutout=8, label_smoothing=0.2, wd=PILOT_WD0, from_frac=0.15)])   # v7 Claude timing (reference)
+
+
 def pilot_actions(cfg):
     reg = {"type": "set_regularization", "cutout": cfg["cutout"], "label_smoothing": cfg["label_smoothing"]}
+    if cfg.get("wd") is not None and cfg["wd"] != PILOT_WD0:
+        reg["wd"] = cfg["wd"]                               # v8: wd in the same compound action (honoured by Trainer.apply)
     k = _FRAC_IDX[cfg["from_frac"]]
     if k == 0:
         return {0: dict(reg, base_lr=PILOT_LR)}            # single combined action at 5% (as frozen_cutout_diag)
@@ -163,6 +179,8 @@ def make_random_policy(seed, tuned):
                 a["cutout"] = rng.choice(H.CUTOUT_SIZES)
             if rng.random() < 0.7:
                 a["label_smoothing"] = rng.choice([0.0, 0.1, 0.2, 0.3])
+            if rng.random() < 0.5:     # v8: compound action, wd only within the existing set_wd range (x0.5 / x2)
+                a["wd"] = tr.wd * rng.choice([0.5, 2.0])
             return a, None
         if c == "set_averaging":   # v3: same action space as the agent
             a = {"type": "set_averaging", "mode": rng.choice(["ema", "swa"]), "decay": rng.choice([0.9, 0.99, 0.999]),
@@ -216,7 +234,7 @@ budget; training stops when t_end is reached (unused budget is simply unused).
 Optimizer switch creates a fresh optimizer state (momentum reset) with a 10-step warmup ramp to the given lr.
 Rollback restores weights and optimizer state of a checkpoint, but spent compute is NOT refunded (the schedule clock keeps running).
 
-Available actions (choose exactly one 'type'; you may include extra fields):
+Available actions (one 'type' per decision; you may include extra fields, see compound actions below):
   {"type":"continue"}
   {"type":"set_lr","base_lr":<float>}  or {"type":"set_lr","lr_scale":<float>}  or {"type":"set_lr","lr":<float>}
   {"type":"set_wd","wd":<float>}
@@ -226,8 +244,14 @@ Available actions (choose exactly one 'type'; you may include extra fields):
   {"type":"branch","checkpoint":"ckN","optimizer":"...","lr":<float>}   (rollback + new optimizer config)
   {"type":"average","checkpoints":["ckN",...],"include_current":true}   (weight average + BN recompute, costs 5000)
   {"type":"set_averaging","mode":"ema|swa|off","decay":<float 0.9-0.999, ema only>,"every":<int, optional>,"end_frac":<optional float>}
-  {"type":"set_regularization","cutout":<0|4|8|12|16>,"label_smoothing":<float 0.0-0.3>}   (either key optional)
+  {"type":"set_regularization","cutout":<0|4|8|12|16>,"label_smoothing":<float 0.0-0.3>,"base_lr":<optional float>,"wd":<optional float>}
+                                                                           (every key optional)
   {"type":"stop"}                                                          (end training now; current model is final)
+Compound actions: one decision can set several fields at once. In particular a set_regularization object may also carry an
+LR change ("base_lr", "lr_scale" or "lr", same semantics as set_lr) and a weight-decay change ("wd", same as set_wd), e.g.
+  {"type":"set_regularization","cutout":16,"label_smoothing":0.0,"base_lr":0.008,"wd":0.1}
+All fields of the object are applied together at this decision and take effect from the next main-line step; it counts as
+one decision.
 
 In-run running average (set_averaging): keeps a SHADOW average of the main-line weights; the main-line weights, optimizer,
 data order and schedule are NOT changed by it (unless you also pass end_frac, which acts exactly like set_schedule end_frac).
@@ -244,6 +268,7 @@ data order and schedule are NOT changed by it (unless you also pass end_frac, wh
          (charged 5000, like checkpoint averaging). Needs >= 5000 budget left at the end; the planned recipe uses the full
          budget, so this requires end_frac <= (__B__-__BN__)/__B__ = __EF__ (__BNSTEPS__ fewer main-line steps), set at some decision
          point; every probe charged later also shortens the main line by its cost.
+  - An end_frac reserve is only useful if you will finalise with bn: recompute; the free averaged-BN final needs no reserve.
   - Probe averaging_eval (cost 5000) reports the BN-recomputed variant's validation accuracy next to the averaged-BN variant
     and the current model. At the FINAL decision it is cached: finalising with bn="recompute" afterwards is not charged again.
 Regularisation (set_regularization): sets the training-time regularisation of the main line from the next step on; costs 0
@@ -316,21 +341,63 @@ def load_pilot():
 
 
 def pilot_block(prov):
-    """v7: neutral, compact rendering of the offline regularisation pilot (single tuning seed, validation only)."""
+    """Neutral, compact rendering of the offline regularisation pilot (validation only, not charged).
+    v8: pilot v2 = 3 tuning seeds per config (mean +- sd), compound action at 5%. v7 format (single seed) still supported."""
     p = load_pilot()
     if p is None:
         return []
-    title = (f"Regularisation pilot (tuning seed {p['seed']}, validation, this {EPOCHS}-epoch budget; trajectory = "
-             f"current start -> base_lr {PILOT_LR:g} at 5% -> setting below; final = current model; single-seed pilot, "
-             "not charged to this run):")
-    if prov == PROV_TUNED:
-        title = (f"Regularisation pilot (tuning seed {p['seed']}, validation, this {EPOCHS}-epoch budget; NOTE: run from the "
-                 f"transferred-start trajectory adamw lr {START_TRANSFERRED['lr']:g} -> base_lr {PILOT_LR:g} at 5% -> setting "
-                 "below, not from this run's start; final = current model; single-seed pilot, not charged to this run):")
-    rows = ["  " + " | ".join(("cutout", "label_smoothing", "applied from", "val_acc", "val_loss"))]
-    for r in p["runs"]:
-        rows.append(f"  {r['cutout']} | {r['label_smoothing']:g} | {r['from_frac']:.0%} | {r['val_acc']:.4f} | {r['val_loss']:.4f}")
+    if "configs" not in p:      # v7 single-seed table
+        title = (f"Regularisation pilot (tuning seed {p['seed']}, validation, this {EPOCHS}-epoch budget; trajectory = "
+                 f"current start -> base_lr {PILOT_LR:g} at 5% -> setting below; final = current model; single-seed pilot, "
+                 "not charged to this run):")
+        if prov == PROV_TUNED:
+            title = (f"Regularisation pilot (tuning seed {p['seed']}, validation, this {EPOCHS}-epoch budget; NOTE: run from the "
+                     f"transferred-start trajectory adamw lr {START_TRANSFERRED['lr']:g} -> base_lr {PILOT_LR:g} at 5% -> setting "
+                     "below, not from this run's start; final = current model; single-seed pilot, not charged to this run):")
+        rows = ["  " + " | ".join(("cutout", "label_smoothing", "applied from", "val_acc", "val_loss"))]
+        for r in p["runs"]:
+            rows.append(f"  {r['cutout']} | {r['label_smoothing']:g} | {r['from_frac']:.0%} | {r['val_acc']:.4f} | {r['val_loss']:.4f}")
+        return [title, *rows]
+    seeds = ", ".join(str(x) for x in p["seeds"])
+    traj = (f"ONE compound action at the 5% decision = base_lr {PILOT_LR:g} + the setting below (row 'from 15%': base_lr "
+            f"{PILOT_LR:g} at 5%, setting at the 15% decision); final = current model")
+    start = ("current start -> " if prov != PROV_TUNED else
+             f"NOTE: run from the transferred-start trajectory adamw lr {START_TRANSFERRED['lr']:g}, not from this run's start -> ")
+    title = (f"Regularisation pilot (tuning seeds {seeds}; n = {len(p['seeds'])} seeds per row, mean +- sd; validation split; "
+             f"this {EPOCHS}-epoch budget; trajectory = {start}{traj}; offline, not charged to this run):")
+    rows = ["  " + " | ".join(("cutout", "label_smoothing", "wd", "applied from", "val_acc mean +- sd", "val_loss mean +- sd", "n"))]
+    for c in p["configs"]:
+        rows.append(f"  {c['cutout']} | {c['label_smoothing']:g} | {c['wd']:g} | {c['from_frac']:.0%} | "
+                    f"{c['val_acc_mean']:.4f} +- {c['val_acc_sd']:.4f} | {c['val_loss_mean']:.4f} +- {c['val_loss_sd']:.4f} | {c['n']}")
     return [title, *rows]
+
+
+def pilot_best_cfg(path=REG_PILOT_V2):
+    """v8: argmax (mean val_acc over the pilot seeds) config of pilot v2; ties -> first in grid order."""
+    p = json.load(open(path))
+    best = max(p["configs"], key=lambda c: c["val_acc_mean"])
+    return {k: best[k] for k in ("cutout", "label_smoothing", "wd", "from_frac")}
+
+
+def merge_pilot_v2(odir):
+    import statistics as st
+    parts = {(i, s): f"{odir}/cfg{i}_seed{s}.json" for i in range(len(PILOT_GRID_V2)) for s in PILOT_SEEDS}
+    if not all(os.path.exists(f) for f in parts.values()):
+        return False
+    cfgs = []
+    for i, cfg in enumerate(PILOT_GRID_V2):
+        rs = [json.load(open(parts[(i, s)])) for s in PILOT_SEEDS]
+        va, vl = [r["val_acc"] for r in rs], [r["val_loss"] for r in rs]
+        cfgs.append(dict(idx=i, **cfg, n=len(rs), val_acc_mean=round(st.mean(va), 5), val_acc_sd=round(st.stdev(va), 5),
+                         val_loss_mean=round(st.mean(vl), 5), val_loss_sd=round(st.stdev(vl), 5),
+                         final_acc_gap_mean=round(st.mean(r["final_acc_gap"] for r in rs), 5),
+                         per_seed={str(r["seed"]): {k: r[k] for k in ("val_acc", "val_loss", "final_acc_gap", "compute_used")}
+                                   for r in rs}))
+    json.dump(dict(version="v2", seeds=list(PILOT_SEEDS), split="validation", budget=H.BUDGET, start=START_TRANSFERRED,
+                   lr_repair=dict(base_lr=PILOT_LR, at_frac=0.05, compound=True), final="current", charged=False,
+                   configs=cfgs), open(REG_PILOT_V2, "w"), indent=1)
+    LOG(f"wrote {REG_PILOT_V2}")
+    return True
 
 
 def report(tr, tuned, allow_ckpt, final, prov=PROV_TRANSFERRED):
@@ -457,7 +524,7 @@ def memory_block(mem, tr):
 
 def make_claude_policy(tuned, run_name, memory=True, prov=PROV_TRANSFERRED):
     if load_pilot() is None and not os.environ.get("REG_PILOT_OPTIONAL"):
-        raise FileNotFoundError(f"v7: regularisation pilot table {REG_PILOT} missing (run `run_arms.py reg_pilot` first)")
+        raise FileNotFoundError(f"regularisation pilot table {REG_PILOT} missing (v8: run `run_arms.py reg_pilot_v2` first)")
     mem = []
     SYS = system_prompt(prov)
     report_ = lambda tr, tuned, allow_ckpt, final: report(tr, tuned, allow_ckpt, final, prov)
@@ -549,7 +616,7 @@ def save(tr, arm, seed, extra=None, out=None):
 
 def main():
     mode = sys.argv[1]
-    data = H.load_data() if mode != "tune_merge" else None
+    data = H.load_data() if mode not in ("tune_merge", "reg_pilot_v2_merge") else None
     if mode == "tune":
         fam = sys.argv[2] if len(sys.argv) > 2 else None
         res = {}
@@ -604,6 +671,31 @@ def main():
                 open(REG_PILOT, "w"), indent=1)
             LOG(f"wrote {REG_PILOT}")
         return
+    if mode in ("reg_pilot_v2", "reg_pilot_v2_merge"):
+        # v8: pilot v2 (tuning seeds 1000-1002, validation split only; not evaluation seeds, not charged to any run)
+        odir = os.environ.get("PILOT_DIR", "results/tuning/reg_pilot_v2_parts"); os.makedirs(odir, exist_ok=True)
+        if mode == "reg_pilot_v2":
+            idx = [int(i) for i in sys.argv[2].split(",")] if len(sys.argv) > 2 else list(range(len(PILOT_GRID_V2)))
+            for i in idx:
+                cfg = PILOT_GRID_V2[i]
+                for sd in PILOT_SEEDS:
+                    t0 = time.time()
+                    tr, _ = run_controlled(data, sd, dict(START_TRANSFERRED), make_scripted_policy(pilot_actions(cfg)))
+                    ev = H.evaluate(tr.model, data); te = H.evaluate_train_subset(tr.model, data)
+                    assert tr.compute <= H.BUDGET
+                    rec = dict(idx=i, seed=sd, **cfg, actions={str(k): v for k, v in pilot_actions(cfg).items()},
+                               val_acc=round(ev["val_acc"], 4), val_loss=round(ev["val_loss"], 4),
+                               train_subset_acc=round(te["train_eval_acc"], 4), train_subset_loss=round(te["train_eval_loss"], 4),
+                               final_acc_gap=round(te["train_eval_acc"] - ev["val_acc"], 4),
+                               final_loss_gap=round(ev["val_loss"] - te["train_eval_loss"], 4),
+                               compute_used=int(tr.compute), events=tr.events, secs=round(time.time() - t0, 1))
+                    json.dump(rec, open(f"{odir}/cfg{i}_seed{sd}.json", "w"), indent=1)
+                    LOG(json.dumps({k: rec[k] for k in ("idx", "seed", "cutout", "label_smoothing", "wd", "from_frac", "val_acc",
+                                                        "val_loss", "final_acc_gap", "secs")}))
+        ok = merge_pilot_v2(odir)
+        if mode == "reg_pilot_v2_merge" and not ok:
+            raise SystemExit("pilot v2 parts incomplete")
+        return
     if mode == "misspec":
         # Direction D2: start from a deliberately mis-specified recipe (SGD-momentum, lr 10x below tuned).
         seed = int(sys.argv[2]); tuned = json.load(open("results/tuning/tuned.json"))
@@ -635,7 +727,9 @@ def main():
         seed = int(sys.argv[2]); tuned = json.load(open(TUNED))
         start = dict(START_TRANSFERRED)      # v5: the frozen arm's (transferred) start
         odir = os.environ.get("DIAG_DIR", "results/diagnostics"); os.makedirs(odir + "/ckpt", exist_ok=True)
-        keep = os.environ.get("DIAG_ARMS", "scripted_table_lr,frozen_cutout_diag").split(",")   # v6 default diagnostics
+        keep = os.environ.get("DIAG_ARMS", "scripted_table_lr,frozen_cutout_diag,scripted_pilot_best").split(",")
+        # v8: scripted_pilot_best = transferred start -> ONE compound action (base_lr 8e-3 + pilot-v2 argmax setting) -> current
+        pb_cfg = pilot_best_cfg() if "scripted_pilot_best" in keep else None
         for arm, pol in [a_p for a_p in [("frozen_ema_diag", make_fixed_avg_policy("ema", 0.75, 0.99)),
                          ("frozen_ema_diag_bnrecompute", make_fixed_avg_policy("ema", 0.75, 0.99, bn="recompute")),
                          ("frozen_swa_diag", make_fixed_avg_policy("swa", 0.75, every=5)),
@@ -644,7 +738,8 @@ def main():
                          ("frozen_ema_diag_d0.999_at0.45", make_fixed_avg_policy("ema", 0.45, 0.999)),
                          # v6: tool-vs-decision controls (transferred start, fixed actions, final current)
                          ("scripted_table_lr", make_scripted_policy(SCRIPTED_TABLE_LR)),
-                         ("frozen_cutout_diag", make_scripted_policy(FROZEN_CUTOUT_DIAG))] if a_p[0] in keep]:
+                         ("frozen_cutout_diag", make_scripted_policy(FROZEN_CUTOUT_DIAG)),
+                         ("scripted_pilot_best", make_scripted_policy(pilot_actions(pb_cfg)) if pb_cfg else None)] if a_p[0] in keep]:
             tr, _ = run_controlled(data, seed, start, pol)
             ev = H.evaluate(tr.model, data)
             hist = tr.avg["hist"] if tr.avg else []
@@ -652,6 +747,8 @@ def main():
                        bn_averaged_val_acc_at_end=hist[-1]["approx_avg_val_acc"] if hist else None,
                        current_val_acc_at_end=hist[-1]["current_val_acc"] if hist else None,
                        avg_hist=hist, events=tr.events, history=tr.history)
+            if arm == "scripted_pilot_best":
+                rec.update(pilot_cfg=pb_cfg, pilot_path=REG_PILOT_V2)
             assert tr.compute <= H.BUDGET
             json.dump(rec, open(f"{odir}/{arm}_seed{seed}.json", "w"), indent=1)
             sd = {k: v.detach().float().cpu() if v.is_floating_point() else v.cpu() for k, v in tr.model.state_dict().items()}

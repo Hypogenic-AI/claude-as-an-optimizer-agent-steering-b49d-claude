@@ -533,14 +533,14 @@
   },
   {
    "compute": 607500,
-   "type": "set_averaging",
-   "mode": "ema",
-   "every": 1,
-   "decay": 0.995
+   "type": "continue"
   },
   {
    "compute": 810000,
-   "type": "continue"
+   "type": "set_averaging",
+   "mode": "ema",
+   "every": 1,
+   "decay": 0.99
   },
   {
    "compute": 1012500,
@@ -551,7 +551,7 @@
    "type": "continue"
   }
  ],
- "created": 1795816951.7170866,
+ "created": 1795822440.2816694,
  "decision_log": "results/diagnostics/agent_logs/claude_tuned_start_seed0.jsonl",
  "start": {
   "family": "adamw",

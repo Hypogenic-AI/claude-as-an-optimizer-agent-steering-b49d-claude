@@ -11,79 +11,97 @@ You are working on an existing research project. The user has provided feedback 
 Experiment-stage modification only.
 
 ## Previous attempts from this node
-None. The attempt history for node 8e19f31 (v6) is empty, so this is the first attempt from it.
+There are no earlier attempts from parent node a49404a; `attempt_history` is empty.
 
-Context from the v6 public score:
-- Satisfied:
-  - `agent_nondefault_action_fraction` = 0.375;
-  - `gain_vs_frozen_agent_pp` = +0.23;
-  - `gain_vs_best_static_ci_low_pp` = +0.032.
-- Unsatisfied, and the bottleneck: `agent_test_accuracy` = 0.9384, which is 0.0016 short.
+What the parent node (v7) scored, as context:
+- The only unmet property is `agent_test_accuracy`: 0.93928, which is 0.0007 short.
+- The other three properties are met:
+  - `gain_vs_frozen_agent_pp` = +0.318;
+  - `agent_nondefault_action_fraction` = 0.5375;
+  - `gain_vs_best_static_ci_low_pp` = +0.022. This one only just clears 0, so it is fragile.
 
-The v6 report explains where that shortfall comes from. The `set_regularization` lever is real: the scripted "base_lr 8e-3 + cutout 8 from 5%" rule (`frozen_cutout_diag`) gave +0.43 pp val vs frozen in 10/10 seeds, and +0.31 vs LR repair alone. Claude under-used it:
-- it used cutout in only 3/10 seeds, and only at 45–60%;
-- it is 0.23 pp val below the scripted rule;
-- its stated reason was that it had no evidence: "gap is normal", "≤40-step probes can't measure it".
+What Claude did in v7, the same way in all 10 seeds:
+- at 5%: `set_lr base_lr 0.008`;
+- at 15%: `set_regularization` with cutout 8, and ls 0.0 in 7 seeds or 0.2 in 3;
+- later: EMA on, then an averaged-BN EMA final.
 
-In v5, by contrast, Claude applied the table LR at 5% in 10/10 seeds, because the prompt showed it a full-horizon tuning table. So Claude acts on slow-acting levers when it is given offline full-horizon evidence, and holds back when it is not.
+Claude chose cutout 8, the middle of the range, even though the single-seed pilot ranked cutout 16 and ls 0.0 highest (.9390 each). Its stated reason was that the pilot is a single seed, so the ranking among cutout > 0 settings is noise. The pilot never tested combinations (for example cutout 12/16 with ls 0) and never tested weight decay.
+
+The harness also allows only one action `type` per decision. So the regularisation change had to wait until 15%. Four seeds also wasted 5k examples on an `end_frac` reserve that was never used.
 
 ## Proposed modification
-**v7: one change on the INFORMATION axis (T4).** Show the agent a pre-computed, validation-only regularisation pilot table on the tuning seed. It plays the same role for cutout and label smoothing that the 30-epoch static LR table plays for the LR. No new actions, tools, start, budget or cadence.
+**v8 changes two things.** Nothing else changes.
+1. INFORMATION: a pilot that is reliable and covers combinations.
+2. ACTIONS: compound actions, documented in the prompt.
 
-1. **Pilot sweep** (new mode in `src/run_arms.py`, e.g. `--mode reg_pilot`; new `scripts/slurm/reg_pilot.sbatch`).
-   - Seed **1000** only, which is the tuning seed and not an evaluation seed. Validation split only, 30-epoch budget, and the same harness and predictor as v6.
-   - Every pilot run uses the trajectory Claude actually controls: the transferred start (AdamW 4e-3), then `set_lr base_lr 0.008` at the 5% decision, then the regularisation setting below. Final is `current`.
-   - Grid, about 9 runs of ≈2 min each on an A100. This can be a single job or a small array.
-     - Cutout ∈ {0, 4, 8, 12, 16}, applied at 5%, ls 0.2.
-     - Cutout 8 applied at 30% and at 60%, ls 0.2. These show the effect of timing.
-     - Cutout 8 at 5% with ls ∈ {0.1, 0.0}.
-   - Output: `results/tuning/reg_pilot.json` with val acc, val loss and the final train-subset gap per config. Like the static sweep, it is not charged per run.
-2. **Prompt change** (in `src/run_arms.py`, the report/system text for all Claude arms: `claude_agent`, `claude_agent_no_ckpt`, `claude_tuned_start`).
-   - Add a compact table titled "Regularisation pilot (tuning seed 1000, validation, this 30-epoch budget; trajectory = current start → base_lr 8e-3 at 5% → setting below)", listing each config with its val acc and loss.
-   - State it neutrally, as a single-seed pilot: no recommendation and no instruction to act.
-   - Keep these exactly as in v6: "`continue` is right when the evidence does not favour a change", the provenance line, the static table, decision memory, the gap readout, and all action and probe semantics.
-   - For `claude_tuned_start`, label the pilot honestly as run from the transferred-start trajectory.
-3. **Single action per decision.** Check whether the harness accepts only one action per decision.
-   - If it does, leave it that way. Claude can then apply the LR repair at 5% and the regularisation at 15%.
-   - Do not add multi-action support in this pass.
-4. **Arms, unchanged.** `frozen_agent`, `static_*`, `rule_based`, `random_controller` and `best_val_checkpoint` are bit-identical to v6. Keep `scripted_table_lr`, `frozen_cutout_diag` and `claude_tuned_start` as unscored diagnostics in `results/diagnostics/`.
-5. **Pre-register v7 in `planning.md` before any v7 result.**
-   - Hypothesis: with full-horizon offline evidence, Claude enables regularisation at the 5% or 15% decision in ≥8/10 seeds.
-   - Predictions (val): `claude − frozen_cutout_diag` ≈ −0.1 to 0 pp, and `claude − frozen` ≈ +0.3 to +0.45 pp.
-   - Report a negative result as such: Claude still declines, or picks a pilot-optimal value that does not transfer.
-   - Add a v7 row to the REPORT variants table.
+The hypothesis is that Claude's v7 picks were limited by how noisy and narrow the evidence was, not by its judgement. With a 3-seed pilot that includes combined settings, plus a way to apply the LR repair and the regularisation together at 5%, Claude should choose a stronger regulariser earlier. That should raise accuracy by about 0.05–0.15 pp over v7.
 
-**Execution.** Read `.claude/skills/dsi-slurm-native/SKILL.md` and follow it. Every GPU job uses `--constraint=a100`. Single short jobs (pilot, smoke, post) use `--qos=protected`; arrays stay on `general` (T15). Logs and `job.json` go under `dsi-slurm-artifacts/<JOB_ID>/`. The login node is for orchestration only.
-1. Archive v6 results to `results/v6_previous/`.
-2. Run the reg_pilot job.
-3. Run `smoke_v7` on seed 1000 into `results/smoke_v7/`. It checks that the prompt contains the table, that defaults are still bit-identical to frozen, and that a Claude decision parses.
-4. Delete stale `results/ckpt/*.pt`, `runs/`, `agent_logs/` and `diagnostics/`.
-5. Run the `seeds.sbatch` array for seeds 0–9.
-6. Run `post` (collect + verify): 100/100 reloads, required arms first in the manifest, `compute_used` ≤ 1,350,000.
+1. **Pilot v2** (offline tuning, like the static sweep; validation split only; not charged to any run).
+   - **Seeds.** Use tuning seeds **1000, 1001, 1002**, which are not evaluation seeds. Report the mean and sd over the 3 seeds for each config.
+   - **Trajectory.** Each pilot run starts from the transferred recipe (AdamW 4e-3) and applies one compound action at the 5% decision: `base_lr 8e-3` plus the setting below. The final model is `current`. This removes the 5%→15% lag that v7 had.
+   - **Grid** (about 12 configs):
+     - cutout ∈ {0, 8, 12, 16} × ls ∈ {0.0, 0.2}, with wd 0.05 (8 configs);
+     - cutout 16, ls 0.0, wd ∈ {0.1, 0.2} (2 configs);
+     - cutout 8, ls 0.2, applied from 15% (1 config). This reproduces the v7 timing as a reference.
+     - Optionally cutout 20 if the harness allows it. Otherwise keep the allowed set unchanged.
+   - **Scale and outputs.** That is 36 runs at about 45 s each. Run them as a Slurm array on `general` with `--constraint=a100`. Write `results/tuning/reg_pilot_v2.json` and keep the v7 `reg_pilot.json` untouched.
+   - **Check.** cfg (cutout 8, ls 0.2, seed 1000) must equal v6 `frozen_cutout_diag` on seed 1000, up to the timing difference. If not, record it in the smoke checks.
+2. **Prompt / pilot block** (`pilot_block` in `src/run_arms.py`).
+   - Replace the v7 table with the v2 table, showing the mean ± sd over 3 seeds and n = 3.
+   - Keep the framing neutral: no recommendation, keep "`continue` is right when the evidence does not favour a change", and keep the provenance line, the static table, the decision memory and the gap readout.
+3. **Compound action (ACTIONS axis).**
+   - **Prompt.** Document that one decision can set several fields at once, for example `{"type":"set_regularization","cutout":16,"label_smoothing":0.0,"base_lr":0.008,"wd":0.1}`. Comment mode must first check in `Trainer.apply` (`src/harness.py`) that `base_lr` and `wd` are honoured inside `set_regularization`, as `frozen_cutout_diag` already relies on for `base_lr`. If `wd` is not honoured, add support for it.
+   - **`is_default`.** It stays true only for the exact frozen action. A compound action counts as one non-default decision.
+   - **`end_frac`.** Add one neutral sentence to the prompt: "`end_frac` reserve is only useful if you will finalise with `bn: recompute`; the free averaged-BN final needs no reserve." This is a factual fix for the 5k waste seen in v7.
+4. **Controls.**
+   - Add a new unscored diagnostic, `scripted_pilot_best`, to `results/diagnostics/` (not the manifest). Its trajectory is: transferred start → one compound action at 5%: `base_lr` 8e-3 plus the pilot-v2 argmax config, with the argmax computed from the pilot JSON → final `current`. Run it on seeds 0–9. It separates "the information helps" from "Claude's judgement helps".
+   - Keep `scripted_table_lr`, `frozen_cutout_diag` and `claude_tuned_start`.
+   - `random_controller` may sample `wd` within the existing `set_wd` range only. Otherwise leave it unchanged.
+5. **Pre-register.** Before any v8 result, add a `## v8 pre-registered` section to `planning.md` with the hypothesis, the predictions below and the negative outcomes. Add a v8 row to the REPORT variant table afterwards.
+
+**Execution (DSI Slurm).** Read `.claude/skills/dsi-slurm-native/SKILL.md` and follow it. All training, smoke and validation work runs inside Slurm jobs; the login node is for orchestration only. Every job writes its logs and `job.json` under `dsi-slurm-artifacts/<JOB_ID>/`. Use `--constraint=a100`. Single jobs (smoke, post) use `--qos=protected`; arrays use `general` (T15).
+1. Archive v7 to `results/v7_previous/`.
+2. Run the pilot-v2 array.
+3. Run `smoke_v8` on seed 1000 → `results/smoke_v8/`. It must confirm that:
+   - defaults are bit-identical to frozen;
+   - the compound action applies both the LR rescale and the regularisation from the next step;
+   - the pilot-v2 table appears in every Claude prompt;
+   - a Claude decision parses.
+4. Delete stale ckpt/runs/agent_logs/diagnostics.
+5. Run `seeds.sbatch` on seeds 0–9.
+6. Run `post` (collect + verify). It must confirm:
+   - 100/100 checkpoints reload on CPU and CUDA;
+   - the required arms come first in the manifest;
+   - every `compute_used` is ≤ 1,350,000.
+
+If DSI Slurm access or configuration is missing, report that as a blocker. Do not switch backends.
 
 ## Keep fixed
 - Do not rerun resource finding.
 - Do not modify scoring/interface.md.
 - Do not read or modify hidden scoring files.
 - Keep the research question fixed.
-- Keep these unchanged: budget 1,350,000; batch 500; `build_model`; `predict_logits` (4-view TTA); the 45k/5k split (seed 12345); seeds 0–9; arm set and manifest order; `START_TRANSFERRED` (AdamW 4e-3); static tuning (`results/tuning/tuned.json` is not re-run, and static arms are not tuned over cutout; per T10, no shared-recipe changes); `DECISION_FRACS`; `MAX_PROBES`; the 40-step cap; compute charging; the Claude command/model; the agent-log schema and `is_default` semantics.
-- Never load `test.pt`. The pilot uses only seed 1000 and the validation split.
+- Keep `build_model`, `predict_logits` (4-view TTA), budget 1,350,000, batch 500, the 45k/5k split (seed 12345), seeds 0–9, `START_TRANSFERRED` (AdamW 4e-3), static tuning (`tuned.json`, not re-run), `DECISION_FRACS`, `MAX_PROBES`, the 40-step probe cap, compute charging, the Claude command/model, the agent-log schema, and the arm set and manifest order. T10 rules out shared-recipe or inference upgrades.
+- `frozen_agent`, `static_*`, `rule_based` and `best_val_checkpoint` must stay bit-identical to v7. `test.pt` is never loaded.
 
 ## Expected artifacts to update
-- `src/run_arms.py`: reg_pilot mode, loading the pilot table and rendering it in the prompt.
-- `scripts/slurm/reg_pilot.sbatch` and `scripts/slurm/smoke_v7.sbatch`.
-- `results/tuning/reg_pilot.json` and `results/smoke_v7/`.
-- Regenerated `results/cifar10_runs.json`, `results/ckpt/*.pt`, `results/agent_logs/*.jsonl`, `results/runs/`, `results/diagnostics/` and `results/analysis.json`.
-- `results/v6_previous/` (archive).
-- `src/collect.py`: per-arm regularisation timing and usage, and contrasts vs `frozen_cutout_diag` and `scripted_table_lr`.
-- `planning.md` (v7 pre-registration) and `REPORT.md` (v7 section, variants-table row, limitations: single-seed pilot and the asymmetry with the static arms).
+- `src/run_arms.py`: pilot-v2 grid, multi-seed runner and rendering; prompt text for compound actions and `end_frac`; the `scripted_pilot_best` diagnostic; the `random_controller` wd sampling.
+- `src/harness.py`: only if `wd` or `base_lr` inside `set_regularization` is not already honoured.
+- `src/collect.py`: v8 analysis, plus the decomposition against `scripted_pilot_best`.
+- `scripts/slurm/` (`reg_pilot_v2.sbatch`, `smoke_v8.sbatch`) and `scripts/smoke/smoke_v8.py`.
+- `results/tuning/reg_pilot_v2.json`, `results/smoke_v8/`, `results/cifar10_runs.json`, `results/ckpt/`, `results/agent_logs/`, `results/runs/`, `results/diagnostics/`, `results/analysis.json`, `results/v7_previous/`.
+- `planning.md` (v8 pre-registration) and `REPORT.md` (v8 section and variant-table row).
 
 ## Success expectation
-- **`agent_test_accuracy` (bottleneck).** In v6, `frozen_cutout_diag` was +0.23 pp val above `claude_agent`. If Claude adopts early cutout in most seeds, it should recover most of that gap, which would take the mean test accuracy from 0.9384 to about 0.940–0.941 and meet the target.
-- **`gain_vs_frozen_agent_pp`.** Should rise from +0.23 to about +0.35–0.45, because frozen is unchanged.
-- **`gain_vs_best_static_ci_low_pp`.** `static_adamw` is unchanged, so the agent's per-seed gain should grow and the lower CI bound should move further above 0.
-- **`agent_nondefault_action_fraction`.** Should stay ≥ 0.375, since it adds about one non-default `set_regularization` per run.
-- **Main risk.** Claude still discounts a single-seed pilot. In that case the scores stay at v6 levels with no regression, because all non-Claude arms are bit-identical and the scorer's required arms come first in the manifest.
+- **`agent_test_accuracy`**, the bottleneck, currently 0.93928. Two effects should add up to about +0.05 to +0.15 pp and push it past the public target:
+  - an earlier and stronger regulariser, chosen from a 3-seed pilot with combinations (v7's pilot already ranked cutout 16 and ls 0 highest, and v6/v7 showed cutout gains transfer to test);
+  - regularisation starting at 5% instead of 15% (about +0.04 pp in the pilot).
+- **`gain_vs_frozen_agent_pp`** should stay well above its target. The frozen arm is unchanged, so any Claude gain adds to it directly.
+- **`gain_vs_best_static_ci_low_pp`** should rise from +0.022, because `static_adamw` is unchanged and Claude's mean rises. That makes this property less fragile.
+- **`agent_nondefault_action_fraction`** may fall a little, from 0.54 to about 0.45, because the LR and regularisation changes merge into one decision. It should stay well above 0.2.
+- **Negative outcomes** to report honestly:
+  - Claude still picks cutout 8 / ls 0.2 at 15%, so the information did not change behaviour;
+  - the pilot-best config does not transfer, measured as `scripted_pilot_best` ≤ `frozen_cutout_diag` on validation.
 
 
 
@@ -256,10 +274,15 @@ _by comment_handler@e1687d5_
 
 v6 gap readout (seed 1000, transferred AdamW 4e-3, 30 ep): non-augmented train-subset acc reaches 0.9998 vs val 0.931; acc gap rises to ~0.075 by epoch 11 then PLATEAUS/slightly shrinks (0.069 at end) - it does not widen in the 2nd half. Single-seed smoke: LR fix 8e-3 alone .9342, + cutout 8 from 5% .9376.
 
-### T17 - insight [src/harness.py, src/run_arms.py]
-_by comment_handler@e1687d5_
+### T18 - insight [results/tuning/reg_pilot.json, src/run_arms.py]
+_by comment_handler@8e19f31_
 
-v6 result (val, 10 seeds): set_regularization lever is REAL but Claude under-uses it. Scripted 'base_lr 8e-3 + cutout 8 from 5%' (frozen_cutout_diag) = +0.43pp vs frozen 10/10, +0.31 vs LR-repair-only; claude_agent used cutout only in 3/10 seeds at 45-60% (+0.20 vs frozen; -0.23 vs the scripted rule); no_ckpt arm 6/10. Claude says gap 'normal', <=40-step probes can't test it. Next: charged multi-epoch branch tool to test regularisation in-run, or early-decision framing.
+v7 reg pilot (seed 1000, val, transferred start -> base_lr 8e-3 @5%): cutout0 .9342, c4 .9374, c8 .9376, c12 .9358, c16 .9390; c8@30% .9372, c8@60% .9358; c8 ls0.1 .9364, c8 ls0.0 .9390. Single-seed spread among cutout>0 is ~0.3pp (noise level); cfg0/cfg2 reproduce v6 scripted_table_lr/frozen_cutout_diag exactly. ~45 s/run on A100.
+
+### T19 - insight [src/run_arms.py]
+_by comment_handler@8e19f31_
+
+v7 result (val, 10 seeds): adding ONLY an offline single-seed reg pilot table to the prompt made Claude set cutout 8 at the 15% decision in 10/10 seeds (v6: 3/10 at 45-60%). claude_agent 93.75, +0.51 vs frozen, +0.58 vs static_adamw (10/10), +0.09 n.s. vs scripted frozen_cutout_diag. Claude acts on slow levers given offline full-horizon evidence. Remaining residual over the scripted rule is ~EMA final only; next lever must be new capability (in-run multi-epoch branch tool) not more tables.
 
 --- END UNTRUSTED TIPS ---------------------------------------
 

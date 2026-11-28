@@ -3,7 +3,7 @@
  "seed": 8,
  "checkpoint": "results/ckpt/random_controller_seed8.pt",
  "compute_used": 1350000,
- "val_acc": 0.9041999578475952,
+ "val_acc": 0.9251999855041504,
  "history": [
   {
    "compute": 45000,
@@ -559,5 +559,5 @@
    "cutout": 16
   }
  ],
- "created": 1795818185.5376852
+ "created": 1795824748.1382072
 }
